@@ -1,0 +1,72 @@
+### D1 info
+{"uuid":"36451112-4ae0-4a04-bdc2-c14cd3203923","name":"yacht-dice","created_at":"2026-10-20T11:16:54.210Z","version":"production","jurisdiction":null,"num_tables":0,"file_size":172032}
+
+ ⛅️ wrangler 4.151.2
+────────────────────
+┌───────────────────────┬──────────────────────────────────────┐
+│ yacht-dice            │ 36451112-4ae0-4a04-bdc2-c14cd3203923 │
+├───────────────────────┼──────────────────────────────────────┤
+│ name                  │ yacht-dice                           │
+├───────────────────────┼──────────────────────────────────────┤
+│ created_at            │ 2026-10-20T11:16:54.210Z             │
+├───────────────────────┼──────────────────────────────────────┤
+│ num_tables            │ 9                                    │
+├───────────────────────┼──────────────────────────────────────┤
+│ running_in_region     │ APAC                                 │
+├───────────────────────┼──────────────────────────────────────┤
+│ jurisdiction          │ null                                 │
+├───────────────────────┼──────────────────────────────────────┤
+│ database_size         │ 172 kB                               │
+├───────────────────────┼──────────────────────────────────────┤
+│ read_queries_24h      │ 2                                    │
+├───────────────────────┼──────────────────────────────────────┤
+│ write_queries_24h     │ 8                                    │
+├───────────────────────┼──────────────────────────────────────┤
+│ rows_read_24h         │ 97                                   │
+├───────────────────────┼──────────────────────────────────────┤
+│ rows_written_24h      │ 106                                  │
+├───────────────────────┼──────────────────────────────────────┤
+│ read_replication.mode │ disabled                             │
+└───────────────────────┴──────────────────────────────────────┘
+### D1 rows
+tables:
+[{"t":"solo_games","n":8},{"t":"rankings","n":142},{"t":"users","n":8},{"t":"sessions","n":13},{"t":"point_log","n":161}]
+games updated in last 1h / 24h:
+[{"h1":0,"h24":5,"started24":5}]
+rankings this week:
+[{"n":19}]
+rolls per hour (last 24h, by updated_at buckets):
+[{"hour_utc":4,"n":2},{"hour_utc":5,"n":3}]
+plan ranking list:
+[{"id":2,"parent":0,"notused":0,"detail":"CO-ROUTINE r"},{"id":5,"parent":2,"notused":0,"detail":"CO-ROUTINE (subquery-3)"},{"id":9,"parent":5,"notused":203,"detail":"SEARCH rankings USING INDEX rankings_played (played_at>?)"},{"id":31,"parent":5,"notused":0,"detail":"USE TEMP B-TREE FOR ORDER BY"},{"id":56,"parent":2,"notused":196,"detail":"SCAN (subquery-3)"},{"id":117,"parent":0,"notused":196,"detail":"SCAN r"},{"id":132,"parent":0,"notused":0,"detail":"USE TEMP B-TREE FOR ORDER BY"}]
+### Cloudflare analytics (24h)
+db 36451112-4ae0-4a04-bdc2-c14cd3203923
+null
+== worker
+{"dimensions":{"status":"success"},"quantiles":{"cpuTimeP50":572,"cpuTimeP99":2293,"durationP50":0.000572,"durationP99":0.035760123,"wallTimeP50":753,"wallTimeP99":286081},"sum":{"errors":0,"requests":34,"subrequests":0}}
+== d1 per hour (UTC)
+{"h":"18","r":1,"w":1,"rowsR":89,"rowsW":87,"p50":2.11,"p90":2.11}
+{"h":"04","r":0,"w":2,"rowsR":0,"rowsW":6,"p50":0.17,"p90":0.82}
+{"h":"05","r":1,"w":5,"rowsR":8,"rowsW":13,"p50":0.17,"p90":0.66}
+== d1 total
+{"readQueries":2,"writeQueries":8,"rowsRead":97,"rowsWritten":106}
+== durable objects
+{"quantiles":{"wallTimeP50":2687,"wallTimeP99":23407},"sum":{"errors":0,"requests":2}}
+### Response times (from GitHub runner)
+health 0.115376
+health 0.048042
+health 0.066512
+start 0.235999
+-- 예전 방식 (sync 없음: 왕복 2번)
+roll 0.407746 server-timing: app;dur=358
+roll 0.416625 server-timing: app;dur=362
+roll 0.425352 server-timing: app;dur=361
+score 0.412811 server-timing: app;dur=355
+-- 새 방식 (sync 함께: 왕복 1번)
+roll 0.224994 server-timing: app;dur=176
+roll 0.238637 server-timing: app;dur=179
+roll 0.232811 server-timing: app;dur=180
+score 0.236336 server-timing: app;dur=188
+rank week 0.218622
+rank all 0.232571
+cf-ray: a5efcd8cff8ffc1e-PDX
