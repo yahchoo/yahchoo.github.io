@@ -1,5 +1,6 @@
 // 계정: 구글·Apple 로그인, 닉네임·아바타, 포인트, 아이템 상점, 계정 삭제.
 
+import { track } from './events';
 import type { Env } from './index';
 import { HttpError, json, readJson } from './http';
 import { AuthError, SESSION_MS, bearerToken, hashToken, newSessionToken, verifyGoogleIdToken } from './auth';
@@ -140,9 +141,14 @@ function defaultNickname(): string {
  * 로그인 계정(sub)으로 세션 발급. 처음이면 계정을 만든다. 이메일·이름은 저장하지 않는다.
  * sub: 구글은 숫자 그대로, Apple은 'apple:…', 로컬 개발용은 'dev:…' (users.google_sub 칸)
  */
-async function issueSession(env: Env, sub: string, afterLogin?: (user: UserRow) => Promise<void>): Promise<Response> {
+async function issueSession(
+  request: Request,
+  env: Env,
+  sub: string,
+  afterLogin?: (user: UserRow) => Promise<void>,
+): Promise<Response> {
   const now = Date.now();
-  await env.DB.prepare(
+  const created = await env.DB.prepare(
     `INSERT INTO users (id, google_sub, nickname, avatar, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(google_sub) DO NOTHING`,
   )
@@ -150,6 +156,8 @@ async function issueSession(env: Env, sub: string, afterLogin?: (user: UserRow) 
     .run();
   const user = await env.DB.prepare('SELECT * FROM users WHERE google_sub = ?').bind(sub).first<UserRow>();
   if (!user) throw new HttpError(500, '계정을 만들지 못했어요');
+  const provider = sub.startsWith('apple:') ? 'apple' : sub.startsWith('dev:') ? 'dev' : 'google';
+  track(request, 'login', { provider, isNew: created.meta.changes > 0 }, user.id);
 
   if (afterLogin) await afterLogin(user);
   const token = newSessionToken();
@@ -176,7 +184,7 @@ async function loginGoogle(request: Request, env: Env): Promise<Response> {
   const body = await readJson(request);
   try {
     const claims = await verifyGoogleIdToken(body.credential, clientIds, Date.now());
-    return await issueSession(env, claims.sub);
+    return await issueSession(request, env, claims.sub);
   } catch (err) {
     if (err instanceof AuthError) throw new HttpError(401, err.message);
     throw err;
@@ -206,7 +214,7 @@ async function loginApple(request: Request, env: Env): Promise<Response> {
   const code = typeof body.authorizationCode === 'string' && body.authorizationCode.length < 2000 ? body.authorizationCode : null;
   const secrets = appleSecrets(env);
   const aud = claims.aud;
-  return issueSession(env, `apple:${claims.sub}`, async (user) => {
+  return issueSession(request, env, `apple:${claims.sub}`, async (user) => {
     if (!code || !secrets) return;
     try {
       const refresh = await exchangeAppleCode(secrets, aud, code, Date.now());
@@ -234,6 +242,9 @@ export async function deleteUserData(env: Env, userId: string): Promise<void> {
     env.DB.prepare('DELETE FROM solo_games WHERE user_id = ?').bind(userId),
     env.DB.prepare('DELETE FROM apple_tokens WHERE user_id = ?').bind(userId),
     env.DB.prepare('DELETE FROM users WHERE id = ?').bind(userId),
+    // 사용 기록은 남기되 계정과의 연결은 끊는다.
+    env.DB.prepare('UPDATE events SET user_id = NULL WHERE user_id = ?').bind(userId),
+    env.DB.prepare('UPDATE devices SET user_id = NULL WHERE user_id = ?').bind(userId),
   ]);
 }
 
@@ -258,6 +269,7 @@ async function deleteAccount(request: Request, env: Env): Promise<Response> {
   const user = await requireUser(request, env);
   if (user.google_sub.startsWith('apple:')) await revokeApple(env, user.id);
   await deleteUserData(env, user.id);
+  track(request, 'account_delete', null);
   return json({ deleted: true });
 }
 
@@ -327,6 +339,7 @@ async function doublePoints(request: Request, env: Env): Promise<Response> {
     if (dup) throw new HttpError(409, '이미 2배를 받았어요');
     throw new HttpError(429, `오늘 2배는 ${DOUBLE_DAILY_LIMIT}번 다 받았어요. 자정에 다시 채워져요`);
   }
+  track(request, 'double_points', { kind, points: base.amount }, user.id);
   const me = await env.DB.prepare('SELECT points FROM users WHERE id = ?').bind(user.id).first<{ points: number }>();
   return json({ points: base.amount, balance: me?.points ?? 0, double: await doubleStatus(env, user.id, now) });
 }
@@ -337,7 +350,7 @@ async function loginDev(request: Request, env: Env): Promise<Response> {
   if (env.DEV_LOGIN !== '1' || !['localhost', '127.0.0.1'].includes(host)) throw new HttpError(404, '없는 주소예요');
   const body = await readJson(request);
   if (typeof body.sub !== 'string' || !/^[a-z0-9]{1,20}$/.test(body.sub)) throw new HttpError(400, 'sub');
-  return issueSession(env, `dev:${body.sub}`);
+  return issueSession(request, env, `dev:${body.sub}`);
 }
 
 async function logout(request: Request, env: Env): Promise<Response> {
@@ -390,6 +403,8 @@ async function updateProfile(request: Request, env: Env): Promise<Response> {
   )
     .bind(nickname, nicknameSet, avatar, Date.now(), user.id)
     .first<UserRow>();
+  if (body.nickname !== undefined && nickname !== user.nickname) track(request, 'nickname', { paid: paidRename, first: !user.nickname_set }, user.id);
+  if (body.avatar !== undefined && avatar !== user.avatar) track(request, 'avatar_change', null, user.id);
   return json({ me: await meView(env, updated ?? user) });
 }
 
@@ -430,6 +445,7 @@ async function buy(request: Request, env: Env): Promise<Response> {
     if (owned.includes(item.id)) throw new HttpError(409, '이미 가지고 있는 아이템이에요');
     throw new HttpError(409, `포인트가 부족해요. ${item.price - user.points}포인트 더 모아야 해요`);
   }
+  track(request, 'shop_buy', { item: item.id, price: item.price }, user.id);
   const fresh = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first<UserRow>();
   return json({ me: await meView(env, fresh ?? user) });
 }

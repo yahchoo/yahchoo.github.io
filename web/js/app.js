@@ -1,3 +1,5 @@
+// 사용 기록·오류 수집을 가장 먼저 켠다 (다른 모듈에서 나는 오류도 잡히게).
+import { track, trackScreen } from './track.js';
 import {
   CATEGORIES,
   CATEGORY_INFO,
@@ -38,6 +40,13 @@ function show(screen) {
   $('flash').hidden = true;
   window.scrollTo(0, 0);
   requestAnimationFrame(() => fillAds(screen));
+  let name = screen;
+  try {
+    if (screen === 'game') name = ui.kind === 'online' ? 'game_online' : 'game_solo';
+  } catch {
+    // 처음 불러오는 중
+  }
+  trackScreen(name);
 }
 
 function openOverlay(id) {
@@ -1319,7 +1328,10 @@ async function startSolo({ fresh = false, items = false } = {}) {
   solo = game;
   soloBusy = false;
   renderSolo();
-  if (offlineReason) toast(offlineReason);
+  if (offlineReason) {
+    track('solo_offline', { reason: offlineReason, items });
+    toast(offlineReason);
+  }
   $('roll-btn').focus();
 }
 
@@ -1446,6 +1458,7 @@ function renderDoubleOffer(box, kind, ref, base) {
       b.disabled = true;
       b.lastChild.textContent = '광고 불러오는 중…';
       const watched = await watchRewarded();
+      track('ad_reward', { kind, watched: !!watched });
       if (!watched) {
         toast('광고를 끝까지 보면 포인트를 더 받을 수 있어요');
         paint();
@@ -1793,6 +1806,7 @@ function enterRoom(code, name) {
     onStatus: (status) => {
       const banner = $('conn-banner');
       if (status === 'reconnecting') {
+        track('ws_reconnect', { code: room.code, screen: room.view?.phase ?? null });
         banner.textContent = '연결이 끊겨서 다시 연결하는 중이에요';
         banner.hidden = false;
         // 보낸 굴리기가 서버에 닿지 못했을 수 있으니 기다리던 주사위는 멈춘다. 다시 연결되면 서버 상태로 맞춰진다.
@@ -1849,11 +1863,13 @@ $('copy-invite').addEventListener('click', async () => {
   // (카카오톡·메시지는 글 속 링크도 알아보고 미리보기를 붙인다)
   // PC 웹은 공유 창 대신 바로 링크 복사 (휴대폰 웹·앱은 공유 창)
   if (!usesShareSheet()) {
+    track('invite', { how: 'copy' });
     copyInvite(message);
     return;
   }
   const data = { title: '오늘도 야추', text: message };
   const shared = await share(data);
+  track('invite', { how: shared === true ? 'share' : shared === 'cancel' ? 'cancel' : 'copy' });
   if (shared === true || shared === 'cancel') return; // 공유했거나 공유 창을 닫음
   // 공유 창이 없거나 실패(앱 안 브라우저 제한 등)하면 링크 복사로
   copyInvite(message);
@@ -2487,6 +2503,7 @@ $('apple-login').addEventListener('click', async () => {
   try {
     if (await appleLogin()) loginDone();
   } catch (err) {
+    track('login_fail', { provider: 'apple', msg: err.message });
     $('login-error').textContent = err.message;
   } finally {
     btn.disabled = false;
@@ -2500,6 +2517,7 @@ $('google-native-login').addEventListener('click', async () => {
   try {
     if (await googleNativeLogin()) loginDone();
   } catch (err) {
+    track('login_fail', { provider: 'google_app', msg: err.message });
     $('login-error').textContent = err.message;
   } finally {
     btn.disabled = false;

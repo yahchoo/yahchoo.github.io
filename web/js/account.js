@@ -1,3 +1,4 @@
+import { clientTag } from './client.js';
 import { DOUBLE_DAILY_LIMIT } from './points.js';
 // 계정: 로그인 토큰 보관, 서버 요청, 구글 로그인 버튼, 내 정보(포인트·아바타) 상태.
 
@@ -68,7 +69,7 @@ const API_TIMEOUT_MS = 8000;
 export async function api(path, body) {
   const base = apiBase();
   if (!base) throw new ApiError('서버가 연결되지 않았어요', 0);
-  const headers = {};
+  const headers = { 'X-Client': clientTag() };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   // 휴대폰에서 연결이 끊기거나(앱이 뒤로 갔다 오면 낡은 연결이 남기도 함) 응답이 오지 않으면 끝없이 기다리지 않는다.

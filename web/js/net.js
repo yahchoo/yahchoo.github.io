@@ -1,4 +1,5 @@
 import { API_BASE } from './config.js';
+import { clientTag } from './client.js';
 
 /** 같이 하기 서버 주소. 설정이 없으면 localhost에서만 로컬 서버를 쓴다. */
 export function apiBase() {
@@ -15,7 +16,7 @@ export async function createRoom(mode, items = false) {
   try {
     res = await fetch(`${base}/api/rooms`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Client': clientTag() },
       body: JSON.stringify({ mode, items }),
     });
   } catch {
@@ -101,6 +102,7 @@ export class RoomConnection {
     const pid = load(pidKey(this.code));
     if (pid) url.searchParams.set('playerId', pid);
     if (this.watching) url.searchParams.set('watch', '1');
+    url.searchParams.set('c', clientTag());
 
     const ws = new WebSocket(url);
     this.ws = ws;
