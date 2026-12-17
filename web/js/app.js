@@ -23,7 +23,7 @@ import {
 } from './account.js';
 import { getVolume, setSound, setTapSound, setVolume, sfx, soundOn, tap, tapSoundOn } from './sfx.js';
 import { CATEGORY_MAX, loadStats, recordMatch, recordSolo } from './stats.js';
-import { setWinter, winterOn } from './winter.js';
+import { onScreen as winterScreen, setWinter, winterOn } from './winter.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
 import { DOUBLE_DAILY_LIMIT, JEERS, itemBuyCost, NICKNAME_CHANGE_COST, scorePoints } from './points.js';
 import { fillAds, prepareRewarded, rewardedAvailable, startNativeAds, watchRewarded } from './ads.js';
@@ -43,6 +43,7 @@ function show(screen) {
   $('flash').hidden = true;
   window.scrollTo(0, 0);
   requestAnimationFrame(() => fillAds(screen));
+  winterScreen(screen);
   let name = screen;
   try {
     if (screen === 'game') name = ui.kind === 'online' ? 'game_online' : 'game_solo';

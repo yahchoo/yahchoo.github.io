@@ -1317,3 +1317,4 @@ html { touch-action: manipulation; }
 @media (prefers-reduced-motion: reduce) {
   .winter .home-hero::before, .winter .tray::before { animation: none; }
 }
+canvas.snowfall { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 15; pointer-events: none; }
