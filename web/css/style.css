@@ -1248,3 +1248,72 @@ html { touch-action: manipulation; }
   .recent .bar { background: color-mix(in srgb, var(--sea-blue) 60%, var(--paper)); }
   .recent .bar.items, .recent-cap .key .k-items { background: color-mix(in srgb, var(--signal-red) 75%, var(--paper)); }
 }
+
+/* ---------- 겨울 테마 (html.winter, js/winter.js) ---------- */
+.winter {
+  --snow-dots:
+    radial-gradient(circle at 18px 26px, rgba(255, 255, 255, .95) 2.2px, transparent 3px),
+    radial-gradient(circle at 96px 70px, rgba(255, 255, 255, .8) 1.6px, transparent 2.4px),
+    radial-gradient(circle at 150px 140px, rgba(255, 255, 255, .9) 2px, transparent 2.8px),
+    radial-gradient(circle at 60px 160px, rgba(255, 255, 255, .7) 1.4px, transparent 2.2px),
+    radial-gradient(circle at 40px 60px, rgba(255, 255, 255, .95) 3.2px, transparent 4px),
+    radial-gradient(circle at 200px 190px, rgba(255, 255, 255, .85) 2.8px, transparent 3.6px),
+    radial-gradient(circle at 150px 30px, rgba(255, 255, 255, .7) 2.4px, transparent 3.2px);
+  --snow-size: 180px 180px, 180px 180px, 180px 180px, 180px 180px, 260px 260px, 260px 260px, 260px 260px;
+  --bank: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 30' preserveAspectRatio='none'%3E%3Cpath d='M0 30V15C40 4 80 4 120 12s80 10 120 0 90-10 130 2c15 4 25 3 30 1v17z'/%3E%3C/svg%3E");
+  --cap: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 40'%3E%3Cpath d='M3 36C1 22 10 11 26 10 32 2 49-1 58 6c9-6 27-3 32 7 9 4 11 15 7 23-2 4-7 4-9 0-3 4-9 4-11 0H24c-2 4-9 4-11 0-3 4-8 4-10 0z'/%3E%3C/svg%3E");
+  --drift: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 20' preserveAspectRatio='none'%3E%3Cpath d='M0 0h120v8c-10 6-20 2-28 0-6 6-14 8-20 2-10-4-20 4-28 2-8-2-14 4-22 0-8-4-14 2-22-2z'/%3E%3C/svg%3E");
+}
+@keyframes snowfall {
+  from { background-position: 0 0, 0 0, 0 0, 0 0, 0 0, 0 0, 0 0; }
+  to { background-position: 30px 180px, -20px 180px, 20px 180px, -30px 180px, 40px 260px, -40px 260px, 20px 260px; }
+}
+
+/* 홈: 눈 내리기 + 아래쪽 눈 언덕 */
+.winter .home-hero { isolation: isolate; }
+.winter .home-hero::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background-image: var(--snow-dots); background-size: var(--snow-size);
+  animation: snowfall 14s linear infinite;
+}
+.winter .home-hero::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 26px; pointer-events: none;
+  background: var(--sail);
+  -webkit-mask: var(--bank) 0 0 / 400px 100% repeat-x; mask: var(--bank) 0 0 / 400px 100% repeat-x;
+}
+.winter .home-hero { padding-bottom: 50px; }
+
+/* 홈 주사위에 쌓인 눈 */
+.winter .home-dice .die::before {
+  content: ''; position: absolute; left: -7%; right: -7%; top: calc(var(--size) * -.2); height: calc(var(--size) * .42);
+  background: #fff; filter: drop-shadow(0 2px 0 #cfdcf0);
+  -webkit-mask: var(--cap) center / 100% 100% no-repeat; mask: var(--cap) center / 100% 100% no-repeat;
+}
+
+/* 위쪽 막대: 아래 가장자리에 눈 */
+.winter .topbar { position: relative; }
+.winter .topbar::after, .winter .game-bar::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -9px; height: 10px; pointer-events: none;
+  background: #fff;
+  -webkit-mask: var(--drift) 0 0 / 120px 100% repeat-x; mask: var(--drift) 0 0 / 120px 100% repeat-x;
+}
+
+/* 주사위 판: 테두리에 쌓인 눈 + 살짝 내리는 눈 */
+.winter .tray::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .35;
+  background-image: var(--snow-dots); background-size: var(--snow-size);
+  animation: snowfall 20s linear infinite;
+}
+.winter .tray::after {
+  content: ''; position: absolute; left: 0; right: 0; top: 0; height: 14px; pointer-events: none;
+  background: #fff;
+  -webkit-mask: var(--drift) 0 0 / 120px 100% repeat-x; mask: var(--drift) 0 0 / 120px 100% repeat-x;
+}
+.winter .tray > .dice, .winter .tray > .tray-hint { position: relative; }
+
+@media (prefers-color-scheme: dark) {
+  .winter .topbar::after, .winter .game-bar::after, .winter .tray::after { background: #dfe7f5; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .winter .home-hero::before, .winter .tray::before { animation: none; }
+}

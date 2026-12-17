@@ -23,6 +23,7 @@ import {
 } from './account.js';
 import { getVolume, setSound, setTapSound, setVolume, sfx, soundOn, tap, tapSoundOn } from './sfx.js';
 import { CATEGORY_MAX, loadStats, recordMatch, recordSolo } from './stats.js';
+import { setWinter, winterOn } from './winter.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
 import { DOUBLE_DAILY_LIMIT, JEERS, itemBuyCost, NICKNAME_CHANGE_COST, scorePoints } from './points.js';
 import { fillAds, prepareRewarded, rewardedAvailable, startNativeAds, watchRewarded } from './ads.js';
@@ -2654,6 +2655,7 @@ function openSettings() {
   $('set-vol-row').classList.toggle('off', !soundOn());
   $('set-tap').checked = tapSoundOn();
   $('set-haptic').checked = hapticOn();
+  $('set-winter').checked = winterOn();
   openOverlay('settings');
 }
 $('set-sound').addEventListener('change', (e) => {
@@ -2669,6 +2671,7 @@ $('set-tap').addEventListener('change', (e) => {
   setTapSound(e.target.checked);
   tap();
 });
+$('set-winter').addEventListener('change', (e) => setWinter(e.target.checked));
 $('set-haptic').addEventListener('change', (e) => {
   setHaptic(e.target.checked);
   if (e.target.checked) haptic('medium', 40);
