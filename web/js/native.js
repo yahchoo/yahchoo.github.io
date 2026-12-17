@@ -5,8 +5,31 @@
 export const native = globalThis.YachooNative?.isNative ? globalThis.YachooNative : null;
 export const inApp = !!native;
 
+const HAPTIC_KEY = 'yacht.haptic';
+let hapticEnabled = true;
+try {
+  hapticEnabled = localStorage.getItem(HAPTIC_KEY) !== '0';
+} catch {
+  // 기본값
+}
+
+/** 진동 켜짐 여부 (설정) */
+export function hapticOn() {
+  return hapticEnabled;
+}
+
+export function setHaptic(on) {
+  hapticEnabled = !!on;
+  try {
+    localStorage.setItem(HAPTIC_KEY, hapticEnabled ? '1' : '0');
+  } catch {
+    // 무시
+  }
+}
+
 /** 짧은 진동. kind: 'light' | 'medium' | 'heavy' */
 export function haptic(kind = 'medium', webPattern = 60) {
+  if (!hapticEnabled) return;
   if (native) {
     const style = { light: native.ImpactStyle.Light, medium: native.ImpactStyle.Medium, heavy: native.ImpactStyle.Heavy }[kind];
     native.Haptics.impact({ style }).catch(() => {});

@@ -212,6 +212,21 @@ export async function doublePoints(kind, ref) {
   }
 }
 
+/**
+ * 출석: 오늘 한 판을 끝낸 뒤 부른다. → { granted, streak, points, bonus, balance, need? }
+ * 오늘 이미 받았거나 아직 판을 안 끝냈으면 granted: false.
+ */
+export async function attend() {
+  const data = await api('/api/attend', {});
+  if (me) setMe({ ...me, points: data.balance ?? me.points, attend: { ...(me.attend ?? {}), today: !!data.today, streak: data.streak } });
+  return data;
+}
+
+/** 출석 상태 { today, streak, points, weekBonus } (모르면 null) */
+export function attendStatus() {
+  return me?.attend ?? null;
+}
+
 /** 오늘 남은 '광고 보고 2배' 횟수 { left, limit } (모르면 null) */
 export function doubleStatus() {
   return me?.double ?? null;

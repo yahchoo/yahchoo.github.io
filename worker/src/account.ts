@@ -64,7 +64,66 @@ export async function meView(env: Env, user: UserRow) {
     avatar: parseAvatar(user.avatar),
     owned: await ownedItems(env, user.id),
     double: await doubleStatus(env, user.id),
+    attend: await attendStatus(env, user.id),
   };
+}
+
+/* ------------------------------------------------ 출석: 하루 첫 판을 끝내면 +10P, 7일 연속마다 +50P */
+
+export const ATTEND_POINTS = 10;
+export const ATTEND_WEEK_BONUS = 50;
+const DAY_MS = 86_400_000;
+
+/** 'YYYY-MM-DD' (한국 시간) */
+function kstLabel(ms: number): string {
+  return new Date(kstDayStart(ms) + 9 * 3_600_000).toISOString().slice(0, 10);
+}
+
+/**
+ * 연속 출석 일수. 오늘 출석했으면 오늘부터, 아니면 어제부터 거꾸로 센다.
+ * days: 출석한 날('YYYY-MM-DD')들
+ */
+export function attendStreak(days: Set<string>, now: number): { today: boolean; streak: number } {
+  const today = days.has(kstLabel(now));
+  let streak = 0;
+  for (let at = today ? now : now - DAY_MS; days.has(kstLabel(at)); at -= DAY_MS) streak += 1;
+  return { today, streak };
+}
+
+async function attendDays(env: Env, userId: string): Promise<Set<string>> {
+  const { results } = await env.DB.prepare(
+    "SELECT ref FROM point_log WHERE user_id = ? AND reason = 'attend' ORDER BY created_at DESC LIMIT 400",
+  )
+    .bind(userId)
+    .all<{ ref: string }>();
+  return new Set(results.map((r) => r.ref));
+}
+
+async function attendStatus(env: Env, userId: string, now = Date.now()) {
+  return { ...attendStreak(await attendDays(env, userId), now), points: ATTEND_POINTS, weekBonus: ATTEND_WEEK_BONUS };
+}
+
+/** POST /api/attend: 오늘 한 판을 끝냈으면(점수 포인트를 받았으면) 출석 포인트를 준다. */
+async function attend(request: Request, env: Env): Promise<Response> {
+  const user = await requireUser(request, env);
+  const now = Date.now();
+  const day = kstLabel(now);
+  const before = attendStreak(await attendDays(env, user.id), now);
+  if (before.today) return json({ granted: false, ...before, balance: user.points });
+  const played = await env.DB.prepare(
+    "SELECT 1 AS ok FROM point_log WHERE user_id = ? AND reason IN ('solo', 'match', 'match-bonus') AND created_at >= ? LIMIT 1",
+  )
+    .bind(user.id, kstDayStart(now))
+    .first<{ ok: number }>();
+  if (!played) return json({ granted: false, need: 'play', ...before, balance: user.points });
+
+  const streak = before.streak + 1;
+  const granted = await grantPoints(env, user.id, ATTEND_POINTS, 'attend', day);
+  let bonus = 0;
+  if (granted && streak % 7 === 0 && (await grantPoints(env, user.id, ATTEND_WEEK_BONUS, 'attend-7', day))) bonus = ATTEND_WEEK_BONUS;
+  const fresh = await env.DB.prepare('SELECT points FROM users WHERE id = ?').bind(user.id).first<{ points: number }>();
+  if (granted) track(request, 'attend', { streak, bonus }, user.id);
+  return json({ granted, today: true, streak, points: granted ? ATTEND_POINTS + bonus : 0, bonus, balance: fresh?.points ?? user.points });
 }
 
 /** 한국 시간 오늘 0시 (밀리초) */
@@ -463,6 +522,8 @@ export function accountRoute(key: string, request: Request, env: Env): Promise<R
       return appleNotify(request, env);
     case 'POST /api/me/delete':
       return deleteAccount(request, env);
+    case 'POST /api/attend':
+      return attend(request, env);
     case 'POST /api/points/double':
       return doublePoints(request, env);
     case 'POST /api/auth/logout':

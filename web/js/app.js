@@ -19,12 +19,14 @@ import { RoomConnection, activeRoom, apiBase, createRoom } from './net.js';
 import { ITEMS, ITEM_BY_ID, SLOTS, renderAvatar } from './avatar.js';
 import {
   appleLogin, appleLoginAvailable, authToken, googleNativeAvailable, googleNativeLogin, buyItem, currentUser, deleteAccount, devLogin, doublePoints, doubleStatus, isLocalDev, loginAvailable, logout, mountGoogleButton,
-  onAccountChange, refreshMe, saveProfile, updatePoints,
+  onAccountChange, refreshMe, saveProfile, updatePoints, attend, attendStatus,
 } from './account.js';
+import { getVolume, setSound, setTapSound, setVolume, sfx, soundOn, tap, tapSoundOn } from './sfx.js';
+import { CATEGORY_MAX, loadStats, recordMatch, recordSolo } from './stats.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
 import { DOUBLE_DAILY_LIMIT, JEERS, itemBuyCost, NICKNAME_CHANGE_COST, scorePoints } from './points.js';
 import { fillAds, prepareRewarded, rewardedAvailable, startNativeAds, watchRewarded } from './ads.js';
-import { haptic, inApp, native, share } from './native.js';
+import { haptic, hapticOn, inApp, native, setHaptic, share } from './native.js';
 import { offerApp } from './openapp.js';
 import { GAME_ITEM, GAME_ITEMS, itemIcon } from './gameitems.js';
 
@@ -36,7 +38,7 @@ const NICK_KEY = 'yacht.nick';
 /* ---------------------------------------------------------------- 공통 */
 
 function show(screen) {
-  for (const id of ['home', 'online', 'lobby', 'game', 'ranking', 'closet']) $(id).hidden = id !== screen;
+  for (const id of ['home', 'online', 'lobby', 'game', 'ranking', 'closet', 'stats']) $(id).hidden = id !== screen;
   $('flash').hidden = true;
   window.scrollTo(0, 0);
   requestAnimationFrame(() => fillAds(screen));
@@ -88,7 +90,7 @@ for (const overlay of document.querySelectorAll('.overlay')) {
 }
 document.addEventListener('keydown', (ev) => {
   if (ev.key !== 'Escape') return;
-  for (const id of ['rules', 'confirm', 'login']) if (!$(id).hidden) closeOverlay(id);
+  for (const id of ['rules', 'confirm', 'login', 'settings']) if (!$(id).hidden) closeOverlay(id);
 });
 
 function el(tag, cls, text) {
@@ -250,6 +252,7 @@ for (const btn of document.querySelectorAll('[data-go]')) {
     else if (to === 'online') showOnline();
     else if (to === 'ranking') showRanking();
     else if (to === 'closet') showCloset();
+    else if (to === 'stats') showStats();
   });
 }
 
@@ -376,10 +379,12 @@ function onHold(i) {
   ui.armed = null;
   if (ui.kind === 'solo') {
     solo.toggleHold(i);
+    sfx(solo.held[i] ? 'hold' : 'unhold');
     renderSolo();
   } else {
     // 바로 보여주고, 서버 상태가 오면 그걸로 맞춘다.
     const held = !ui.model.held[i];
+    sfx(held ? 'hold' : 'unhold');
     ui.model.held[i] = held;
     ui.heldLocal = { key: ui.model.heldKey, held: [...ui.model.held] };
     diceButtons[i].classList.toggle('held', held);
@@ -495,6 +500,7 @@ function playAttack(view, ev) {
   const tick = () => {
     rows.forEach((r) => r.classList.remove('hit'));
     rows[(start + i) % CATEGORIES.length].classList.add('hit');
+    sfx('spin', 0, i);
     if (i < steps) {
       i += 1;
       const t = i / steps;
@@ -505,7 +511,10 @@ function playAttack(view, ev) {
     const row = rows[final];
     row.classList.remove('hit');
     row.classList.add('picked');
+    sfx('hit');
+    const empty = ev.score === null || ev.score === undefined;
     attackTimer = setTimeout(() => {
+      sfx(empty ? 'erase' : 'wipe');
       const eraser = itemIcon('erase', 'atk-eraser');
       row.querySelector('.vl').append(eraser);
       row.classList.add('erasing');
@@ -517,6 +526,7 @@ function playAttack(view, ev) {
           // 빈 칸: 지울 점수가 없다
           row.classList.remove('erasing');
           row.querySelector('.vl').append(el('span', 'atk-none', '!'));
+          sfx('none');
           result.textContent = '지울 점수가 없어요';
         } else {
           row.classList.add('erased');
@@ -562,6 +572,7 @@ function onBuy(id) {
       soloAction(async () => {
         const balance = await solo.buy(id);
         if (typeof balance === 'number') updatePoints(balance);
+        sfx('coin');
         toast(`${it.full}를 샀어요 (-${cost}P)`);
       });
     },
@@ -589,6 +600,7 @@ function soloItemAction(item, arg) {
   const before = item === 'flip' ? solo.dice[arg] : null;
   soloAction(async () => {
     await solo.useItem(item, arg);
+    sfx(item);
     if (item === 'reroll') toast('한 번 더 굴릴 수 있어요');
     else if (item === 'erase') toast(`${CATEGORY_INFO[arg].name} 칸을 지웠어요. 나중에 다시 채울 수 있어요`);
     else {
@@ -800,6 +812,7 @@ function startRolling(m, { pending = false } = {}) {
   const moving = diceButtons.map((_, i) => i).filter((i) => !(m.held[i] && m.rollsLeft < ROLLS_PER_TURN - 1));
   // 시간 초과로 대신 굴리고 바로 다음 차례로 넘어간 경우는 보여줄 주사위가 없다.
   if (moving.length === 0 || m.rollsLeft === ROLLS_PER_TURN) return;
+  sfx('roll');
   if (reducedMotion.matches) {
     if (!pending && isYacht(m.dice)) celebrateYacht(m.turn);
     return;
@@ -1004,6 +1017,7 @@ function watchTarget(msg) {
 function showCheer(msg) {
   const t = watchTarget(msg);
   if (!t) return;
+  sfx('cheer');
   const box = el('div', `cheer-burst ${t.cls}`);
   box.setAttribute('aria-hidden', 'true');
   box.style.left = `${t.x}px`;
@@ -1030,6 +1044,7 @@ function showJeer(msg) {
   const t = watchTarget(msg);
   const j = JEERS[msg.action];
   if (!t || !j) return;
+  sfx(msg.action, msg.action === 'hammer' ? 0.33 : 0);
   // 누가 던졌는지는 알 수 없다 (서버도 보내지 않는다).
   toast(`관전석에서 ${t.mine && room.view?.mode !== '2v2' ? '나' : t.name}에게 ${j.verb}`);
   if (t.mine) haptic(msg.action === 'hammer' ? 'heavy' : 'medium', msg.action === 'hammer' ? [30, 40, 60] : 80);
@@ -1098,6 +1113,7 @@ function showJeer(msg) {
 /* 야추 축하: 주사위가 차례로 튀어 오르고, 트레이에 "야추!"가 찍히고, 신호기 깃발이 흩날린다. */
 let yachtTimer = null;
 function celebrateYacht(who) {
+  sfx('yacht');
   const tray = $('tray');
   tray.querySelector('.yacht-stamp')?.remove();
   clearTimeout(yachtTimer);
@@ -1280,6 +1296,12 @@ function updateTimer() {
   const left = Math.max(0, m.deadline - m.now());
   box.hidden = false;
   box.classList.toggle('low', left <= 10_000);
+  // 내 차례 남은 5초부터 1초마다 째깍
+  const sec = Math.ceil(left / 1000);
+  if (m.turn?.me && left > 0 && sec <= 5) {
+    if (ui.tickSec !== sec) sfx('tick');
+    ui.tickSec = sec;
+  } else ui.tickSec = null;
   $('timer-fill').style.transform = `scaleX(${Math.min(1, left / total)})`;
   $('timer-text').textContent = `${Math.ceil(left / 1000)}초`;
 }
@@ -1326,6 +1348,7 @@ async function startSolo({ fresh = false, items = false } = {}) {
   const { game, offlineReason } = await openSolo({ fresh, items });
   if (ticket !== soloOpening || ui.kind !== 'solo') return; // 그 사이 다른 화면으로 감
   solo = game;
+  game.statKey ??= game.gameId ?? `local-${Date.now()}`;
   soloBusy = false;
   renderSolo();
   if (offlineReason) {
@@ -1417,6 +1440,11 @@ function renderSolo() {
       just: solo.lastScored?.category,
     }],
   };
+  if (solo.lastScored) {
+    const { category, score } = solo.lastScored;
+    sfx(score === 0 ? 'zero' : 'pick');
+    if (bonusFor(solo.sheet) > 0 && bonusFor({ ...solo.sheet, [category]: undefined }) === 0) sfx('bonus', 0.25);
+  }
   renderGame(m);
   solo.lastScored = null;
 }
@@ -1975,6 +2003,9 @@ function onRoomState(view) {
       const { seat, category, score, auto, scratch } = g.lastScored;
       const what = `${CATEGORY_INFO[category].name} ${score}점`;
       if (!first) {
+        sfx(score === 0 ? 'zero' : 'pick');
+        const sh = g.sheets.find((x) => x.seat === seat)?.scores;
+        if (seat === view.you && sh && bonusFor(sh) > 0 && bonusFor({ ...sh, [category]: undefined }) === 0) sfx('bonus', 0.25);
         if (seat === view.you && scratch) toast(`시간 안에 굴리지 않아 ${CATEGORY_INFO[category].name}에 0점을 적었어요`);
         else if (seat === view.you && auto) toast(`시간이 지나 ${what}을 대신 적었어요`);
         else if (seat !== view.you) toast(`${nameOf(seat)}: ${what}${scratch ? ' (안 굴리고 시간 초과)' : auto ? ' (시간 초과)' : ''}`);
@@ -1993,6 +2024,9 @@ function onRoomState(view) {
         const { seat, item, category, index, from, to, bought } = g.lastItem;
         const mine = seat === view.you;
         const who = mine ? '' : `${nameOf(seat)}: `;
+        // 공격은 연출(playAttack) 안에서 소리를 낸다
+        if (bought && mine) sfx('coin');
+        else if (item !== 'attack') sfx(item);
         if (bought) toast(mine ? `${GAME_ITEM[item].full}를 샀어요 (-${itemBuyCost(item)}P)` : `${who}포인트로 ${GAME_ITEM[item].full}를 한 번 더 샀어요`);
         else if (item === 'attack') playAttack(view, g.lastItem);
         else if (item === 'reroll') toast(mine ? '한 번 더 굴릴 수 있어요' : `${who}한 번 더 굴리기!`);
@@ -2010,6 +2044,7 @@ function onRoomState(view) {
   const turnSheetNow = g.sheets.find((s) => s.seat === g.turn);
   const turnKey = `${view.match}:${g.turn}:${turnSheetNow ? filledCount(turnSheetNow.scores) : ''}`;
   if (turnKey !== ui.lastTurnKey) {
+    if (ui.lastTurnKey !== null && view.phase === 'playing' && g.turn === view.you && !view.spectator) sfx('myturn');
     ui.lastTurnKey = turnKey;
     ui.armed = null;
     ui.itemMode = null;
@@ -2334,6 +2369,10 @@ function showResult(open) {
     const total = solo.total;
     const best = bestScore();
     title.textContent = '끝!';
+    if (open && solo.done) {
+      const key = `solo:${solo.statKey}`;
+      onGameFinished(key, { win: !!soloResult?.newBest, record: () => recordSolo(key, solo.sheet, { items: !!solo.items }), attendOk: solo.online });
+    }
     sub.replaceChildren(
       el('div', 'big-score', `${total}`),
       el('div', '', soloResult?.newBest ? '새 최고 기록이에요' : `최고 기록 ${best ?? total}점`),
@@ -2391,6 +2430,16 @@ function showResult(open) {
     }
   }
 
+  if (open && !view.spectator) {
+    const key = `match:${room.code}:${view.match}`;
+    const mySheet = view.game.sheets.find((x) => x.seat === me)?.scores ?? {};
+    const myRank = teams ? teams.find((t) => t.seats.includes(me))?.rank : players.find((p) => p.seat === me)?.rank;
+    const firsts = teams ? teams.filter((t) => t.rank === 1).length : players.filter((p) => p.rank === 1).length;
+    onGameFinished(key, { win: myRank === 1, record: () => recordMatch(key, mySheet, { mode: view.mode, first: myRank === 1 && firsts === 1 }), attendOk: true });
+  } else if (open) {
+    onGameFinished(`watch:${room.code}:${view.match}`, { win: false });
+  }
+
   const myReward = view.spectator ? undefined : view.game.rewards?.[me];
   if (myReward !== undefined) {
     const wrap = el('div', 'reward');
@@ -2424,6 +2473,214 @@ function showResult(open) {
   if (open) openOverlay('result');
 }
 
+/* ---------------------------------------------------------------- 판이 끝났을 때: 효과음, 내 기록, 출석 */
+
+const finishedKeys = new Set();
+/** 판마다 한 번만. win이면 1등·최고 기록 소리 */
+function onGameFinished(key, { win, record = null, attendOk = false }) {
+  if (finishedKeys.has(key)) return;
+  finishedKeys.add(key);
+  sfx(win ? 'win' : 'end', 0.15);
+  try {
+    record?.();
+  } catch {
+    // 기록 실패는 게임에 영향 없음
+  }
+  if (attendOk && currentUser()) checkAttend();
+}
+
+let attendBusy = false;
+/** 출석 포인트 받기 (오늘 첫 판을 끝냈을 때). 같이 하기는 포인트가 조금 늦게 들어가서 한 번 더 확인한다. */
+async function checkAttend(retry = true) {
+  if (attendStatus()?.today || attendBusy) return;
+  attendBusy = true;
+  let again = false;
+  try {
+    const r = await attend();
+    if (r.granted) {
+      const text = r.bonus ? `출석 ${r.streak}일째! +${r.points}P (7일 연속 보너스 포함)` : `출석 ${r.streak}일째 +${r.points}P`;
+      sfx('coin', 0.9);
+      toast(text);
+      if (ui.kind === 'solo' && solo?.reward) solo.reward.balance = r.balance; // 결과창의 '보유 포인트'도 맞춘다
+      if (!$('result').hidden) {
+        showResult(false);
+        $('result-extra').prepend(el('div', 'attend-chip', text));
+      }
+      renderHomeCard();
+    } else if (r.need === 'play' && retry) again = true;
+  } catch {
+    // 다음 판에 다시
+  } finally {
+    attendBusy = false;
+  }
+  if (again) setTimeout(() => checkAttend(false), 2500);
+}
+
+/* ---------------------------------------------------------------- 내 기록 */
+
+function showStats() {
+  show('stats');
+  const box = $('stats-body');
+  box.replaceChildren();
+  const st = loadStats();
+  const o = st.solo;
+  const best = Math.max(o.best ?? 0, bestScore() ?? 0) || null;
+
+  // 출석 (로그인한 사람)
+  const at = currentUser() ? attendStatus() : null;
+  if (at) box.append(attendStrip(at));
+
+  if (o.n === 0 && st.match.n === 0) {
+    const emp = el('div', 'stats-empty');
+    emp.append(
+      el('p', '', best === null ? '아직 기록이 없어요. 한 판 끝내면 여기에 쌓여요.' : `혼자 하기 최고 기록은 ${best}점이에요. 이제부터 끝낸 판이 여기에 쌓여요.`),
+    );
+    const go = el('button', 'btn btn-primary wide', '혼자 하기');
+    go.type = 'button';
+    go.addEventListener('click', () => (hasSoloInProgress() ? startSolo() : pickSolo()));
+    emp.append(go);
+    box.append(emp);
+    box.append(el('p', 'stats-note', '기록은 이 기기에 저장돼요.'));
+    return;
+  }
+
+  // 혼자 하기 큰 숫자
+  const sec = (title) => {
+    const s = el('section', 'stats-sec');
+    s.append(el('h3', '', title));
+    box.append(s);
+    return s;
+  };
+  const solo1 = sec('혼자 하기');
+  const big = el('div', 'stats-big');
+  const fig = (label, value, cls = '') => {
+    const d = el('div', `fig ${cls}`);
+    d.append(el('b', '', value), el('span', '', label));
+    return d;
+  };
+  const avg = o.n ? Math.round(o.sum / o.n) : null;
+  big.append(fig('끝낸 판', `${o.n}`), fig('최고 점수', best === null ? '-' : `${best}`, 'hl'), fig('평균 점수', avg === null ? '-' : `${avg}`));
+  solo1.append(big);
+
+  // 최근 점수 막대
+  if (o.recent.length) {
+    const max = Math.max(...o.recent.map((r) => r.s), best ?? 0, 1);
+    const chart = el('div', 'recent');
+    chart.setAttribute('role', 'img');
+    chart.setAttribute('aria-label', `최근 ${o.recent.length}판 점수: ${o.recent.map((r) => r.s).join(', ')}`);
+    for (const r of o.recent) {
+      const bar = el('span', `bar${r.s === best ? ' best' : ''}${r.i ? ' items' : ''}`);
+      bar.style.height = `${Math.max(4, Math.round((r.s / max) * 100))}%`;
+      bar.title = `${r.s}점`;
+      chart.append(bar);
+    }
+    const cap = el('div', 'recent-cap');
+    const key = el('span', 'key');
+    key.append(el('i', 'k-best'), '최고 ', el('i', 'k-items'), '아이템전');
+    cap.append(el('span', '', `최근 ${o.recent.length}판`), key, el('span', '', `마지막 ${o.recent[o.recent.length - 1].s}점`));
+    solo1.append(chart, cap);
+  }
+
+  const pct = (n, d) => (d ? `${Math.round((n / d) * 100)}%` : '-');
+  const small = el('div', 'stats-small');
+  small.append(
+    fig('야추 나온 판', `${o.yacht}번`),
+    fig('상단 보너스', pct(o.bonus, o.n)),
+    fig('아이템전', `${o.items}판`),
+  );
+  solo1.append(small);
+
+  // 칸별 평균
+  if (o.n) {
+    const cats = sec('칸별 평균 점수');
+    const list = el('div', 'cat-avg');
+    for (const cat of CATEGORIES) {
+      const c = o.cats[cat];
+      const a = c && c[1] ? c[0] / c[1] : 0;
+      const row = el('div', `ca${cat === 'choice' ? ' lower-start' : ''}`);
+      const track = el('span', 'track');
+      const fill = el('span', 'fill');
+      fill.style.width = `${Math.min(100, (a / CATEGORY_MAX[cat]) * 100)}%`;
+      track.append(fill);
+      row.append(el('span', 'nm', CATEGORY_INFO[cat].name), track, el('span', 'v', !c ? '-' : a === 0 ? '0' : a >= 10 ? a.toFixed(0) : a.toFixed(1)));
+      if (c && c[2]) row.title = `0점 ${c[2]}번`;
+      list.append(row);
+    }
+    cats.append(list);
+  }
+
+  // 같이 하기
+  const m = st.match;
+  const mt = sec('같이 하기');
+  if (m.n === 0) mt.append(el('p', 'stats-none', '아직 같이 하기 기록이 없어요. 친구를 초대해 한 판 해 보세요.'));
+  else {
+    const mbig = el('div', 'stats-small');
+    mbig.append(fig('한 판', `${m.n}`), fig('1등', `${m.first}번`, 'hl'), fig('1등 비율', pct(m.first, m.n)));
+    mt.append(mbig);
+  }
+  const modes = Object.entries(m.modes);
+  if (modes.length) {
+    const ml = el('div', 'mode-list');
+    for (const [mode, [n, f]] of modes) ml.append(el('span', '', `${MODE_LABEL[mode] ?? mode} ${n}판 · 1등 ${f}`));
+    mt.append(ml);
+  }
+  box.append(el('p', 'stats-note', '기록은 이 기기에 저장돼요. 같이 하기 1등은 공동 1등을 빼고 세요.'));
+}
+
+/** 출석 줄: 7칸 동그라미 + 안내 */
+function attendStrip(at) {
+  const wrap = el('div', 'attend');
+  const n = at.streak % 7 === 0 && at.streak > 0 ? 7 : at.streak % 7;
+  const dots = el('span', 'dots');
+  dots.setAttribute('aria-hidden', 'true');
+  for (let i = 1; i <= 7; i++) dots.append(el('i', `${i <= n ? 'on' : ''}${i === 7 ? ' seven' : ''}`));
+  const pts = at.points ?? 10;
+  const text = at.today
+    ? `출석 ${at.streak}일째 · 오늘 받았어요`
+    : at.streak > 0
+      ? `출석 ${at.streak}일째 · 오늘 한 판 끝내면 +${pts}P`
+      : `오늘 한 판 끝내면 출석 +${pts}P`;
+  const info = el('span', 'tx');
+  info.append(el('b', '', text), el('small', '', `7일 연속이면 +${at.weekBonus ?? 50}P 더`));
+  wrap.append(dots, info);
+  return wrap;
+}
+
+/* ---------------------------------------------------------------- 설정 */
+
+function openSettings() {
+  $('set-sound').checked = soundOn();
+  $('set-vol').value = String(getVolume());
+  $('set-vol-row').classList.toggle('off', !soundOn());
+  $('set-tap').checked = tapSoundOn();
+  $('set-haptic').checked = hapticOn();
+  openOverlay('settings');
+}
+$('set-sound').addEventListener('change', (e) => {
+  setSound(e.target.checked);
+  $('set-vol-row').classList.toggle('off', !e.target.checked);
+  if (e.target.checked) sfx('pick');
+});
+$('set-vol').addEventListener('change', (e) => {
+  setVolume(e.target.value);
+  sfx('pick');
+});
+$('set-tap').addEventListener('change', (e) => {
+  setTapSound(e.target.checked);
+  tap();
+});
+$('set-haptic').addEventListener('change', (e) => {
+  setHaptic(e.target.checked);
+  if (e.target.checked) haptic('medium', 40);
+});
+
+// 버튼 누름 소리 (설정에서 켰을 때만). 굴리기·주사위·점수 칸은 따로 소리가 있다.
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('button');
+  if (!b || b.disabled || b.closest('#dice, #sheet') || b.id === 'roll-btn') return;
+  tap();
+}, true);
+
 /* ---------------------------------------------------------------- 계정: 상단 버튼, 로그인, 닉네임 */
 
 function miniAvatar(avatar, size = 34) {
@@ -2449,11 +2706,19 @@ function renderHomeCard() {
   info.append(el('strong', '', me.nickname), el('span', 'points-chip', `${me.points.toLocaleString()}P`));
   card.append(art, info, el('span', 'home-card-go', '꾸미기'));
   box.append(card);
+  const at = attendStatus();
+  if (at) box.append(attendStrip(at));
 }
 
 function renderAccountBar() {
   const bar = $('account-bar');
   bar.replaceChildren();
+  const gear = el('button', 'icon-btn gear');
+  gear.type = 'button';
+  gear.setAttribute('aria-label', '설정');
+  gear.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3L5.5 5.5"/></svg>';
+  gear.addEventListener('click', openSettings);
+  bar.append(gear);
   if (!loginAvailable()) return;
   const me = currentUser();
   const b = el('button', 'account-btn');
@@ -2765,6 +3030,7 @@ $('closet-action').addEventListener('click', async () => {
     if (action.dataset.buy) {
       const item = ITEM_BY_ID[action.dataset.buy];
       await buyItem(item.id);
+      sfx('coin');
       toast(`${item.name}을(를) 샀어요`);
     } else {
       await saveProfile({ avatar: closet.draft });
