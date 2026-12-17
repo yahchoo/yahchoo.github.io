@@ -1,0 +1,36 @@
+# 사용 기록 요약 (손으로 실행). 배포는 하지 않고 읽기만 한다. 결과는 실행 화면의 Summary에 표로 나온다.
+name: 사용 기록 요약
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: '최근 며칠'
+        required: false
+        default: '7'
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - run: npm ci --silent
+      - name: 요약
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DAYS: ${{ inputs.days }}
+        run: |
+          case "$DAYS" in ''|*[!0-9]*) DAYS=7;; esac
+          bash analytics/report.sh --remote "$DAYS" | tee -a "$GITHUB_STEP_SUMMARY"

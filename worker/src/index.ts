@@ -22,6 +22,7 @@ import { accountRoute, grantPoints, optionalUser, requireUser, spendPoints } fro
 import { parseAvatar } from '../../web/js/avatar.js';
 import { ITEM_BUY_COST, scorePoints } from '../../web/js/points.js';
 import { withoutPrefix } from './routing';
+import { EVENT_RETENTION_MS, aggregateStatements, clientOf, countryOf, kstDay, receiveLog, takeEvents, track, writeEvents } from './events';
 
 export { YachtRoom };
 
@@ -61,7 +62,7 @@ function corsHeaders(request: Request, env: Env): Record<string, string> {
   return {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Client',
     'Access-Control-Max-Age': '86400',
     'Timing-Allow-Origin': origin,
     Vary: 'Origin',
@@ -94,7 +95,10 @@ async function createRoom(request: Request, env: Env): Promise<Response> {
     const code = randomRoomCode();
     const stub = roomStub(env, code);
     const res = await stub.fetch(`https://room/init?code=${code}&mode=${mode}&items=${items ? 1 : 0}`, { method: 'POST' });
-    if (res.status === 201) return json({ code, mode, items }, 201);
+    if (res.status === 201) {
+      track(request, 'room_create', { code, mode, items }, (await optionalUser(request, env))?.id);
+      return json({ code, mode, items }, 201);
+    }
   }
   throw new HttpError(503, '방을 만들지 못했어요. 잠시 후 다시 시도해 주세요');
 }
@@ -106,7 +110,12 @@ function connectRoom(request: Request, env: Env, code: string, url: URL): Promis
   if (!isRoomCode(code)) throw new HttpError(400, '방 코드가 올바르지 않아요');
   if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') throw new HttpError(426, 'WebSocket 연결이 필요해요');
   const stub = roomStub(env, code);
-  return stub.fetch(`https://room/ws${url.search}`, request);
+  // 방에서 남기는 기록에 국가를 붙일 수 있게 넘긴다 (방 안에서는 알 수 없음).
+  const search = new URLSearchParams(url.search);
+  search.delete('cc');
+  const cc = countryOf(request);
+  if (cc) search.set('cc', cc);
+  return stub.fetch(`https://room/ws?${search}`, request);
 }
 
 /** 속도 점검용: 방이 어느 데이터센터에서 돌고 있는지 */
@@ -202,6 +211,7 @@ async function startSolo(request: Request, env: Env): Promise<Response> {
   await env.DB.prepare('INSERT INTO solo_games (id, state, started_at, updated_at, user_id) VALUES (?, ?, ?, ?, ?)')
     .bind(id, raw, now, now, user?.id ?? null)
     .run();
+  track(request, 'solo_start', { game: id, items }, user?.id);
   return json(soloView(id, state, { finished_at: null, ranked: 0, user_id: user?.id ?? null }, now, { state: raw, version: 0 }), 201);
 }
 
@@ -272,8 +282,14 @@ async function updateSolo(
   request: Request,
   env: Env,
   change: (state: SoloState, body: Record<string, unknown>) => SoloState,
+  /** 성공하면 남길 이벤트 이름 (굴리기·적기는 너무 많아서 남기지 않는다) */
+  eventName?: string,
 ): Promise<Response> {
   const body = await readJson(request);
+  const ok = (res: Response) => {
+    if (eventName) track(request, eventName, { game: gameId, item: typeof body.item === 'string' ? body.item : null });
+    return res;
+  };
   const gameId = requireGameId(body.gameId);
   const sync = body.sync as { state?: unknown; version?: unknown } | undefined;
   if (sync && typeof sync.state === 'string' && sync.state.length < 4000 && Number.isInteger(sync.version)) {
@@ -284,14 +300,14 @@ async function updateSolo(
       claimed = null;
     }
     if (claimed) {
-      const fast = await applySolo(env, gameId, claimed, sync.state, sync.version as number, change, body);
-      if (fast) return fast;
+      const fast = await applySolo(env, gameId, claimed, sync.state, sync.version as number, change, body, request);
+      if (fast) return ok(fast);
     }
   }
   const row = await loadGame(env, gameId);
-  const slow = await applySolo(env, row.id, parseState(row.state), row.state, row.version, change, body);
+  const slow = await applySolo(env, row.id, parseState(row.state), row.state, row.version, change, body, request);
   if (!slow) throw new HttpError(409, '다른 요청과 겹쳤어요. 다시 시도해 주세요');
-  return slow;
+  return ok(slow);
 }
 
 /** 상태를 바꿔 저장한다. 저장된 행이 (버전, 상태)와 다르면 null. */
@@ -303,7 +319,10 @@ async function applySolo(
   version: number,
   change: (state: SoloState, body: Record<string, unknown>) => SoloState,
   body: Record<string, unknown>,
+  /** 판이 끝났을 때 solo_end를 남길 요청 */
+  request?: Request,
 ): Promise<Response | null> {
+  const wasFinished = isFinished(state);
   let next: SoloState;
   try {
     next = change(state, body);
@@ -321,11 +340,15 @@ async function applySolo(
             finished_at = CASE WHEN ?3 THEN ?2 ELSE NULL END,
             total = CASE WHEN ?3 THEN ?4 ELSE NULL END
       WHERE id = ?5 AND version = ?6 AND state = ?7
-  RETURNING finished_at, ranked, user_id, version`,
+  RETURNING finished_at, ranked, user_id, version, started_at`,
   )
     .bind(nextRaw, now, finished ? 1 : 0, total, gameId, version, raw)
-    .first<Pick<GameRow, 'finished_at' | 'ranked' | 'user_id' | 'version'>>();
+    .first<Pick<GameRow, 'finished_at' | 'ranked' | 'user_id' | 'version' | 'started_at'>>();
   if (!updated) return null;
+  if (finished && !wasFinished && request) {
+    const bought = next.bought ? Object.values(next.bought).reduce((a, b) => a + (b ?? 0), 0) : 0;
+    track(request, 'solo_end', { game: gameId, score: total, items: !!next.items, bought, ms: now - updated.started_at }, updated.user_id);
+  }
   const stored = { state: nextRaw, version: updated.version };
 
   if (finished && updated.user_id) {
@@ -350,6 +373,7 @@ async function claimSolo(request: Request, env: Env): Promise<Response> {
   }
   // 이니셜로 이미 등록한 판이면 랭킹은 그대로 두고 포인트만 준다.
   const reward = await settleUserGame(env, row, user.id, row.total, row.finished_at, !!parseState(row.state).items);
+  track(request, 'solo_claim', { game: row.id, score: row.total }, user.id);
   return json({ reward });
 }
 
@@ -375,7 +399,7 @@ async function buySoloItem(request: Request, env: Env): Promise<Response> {
   try {
     for (let i = 0; i < 2 && !res; i++) {
       if (i > 0) row = await loadGame(env, gameId);
-      res = await applySolo(env, row.id, parseState(row.state), row.state, row.version, (s) => soloBuy(s, body.item), body);
+      res = await applySolo(env, row.id, parseState(row.state), row.state, row.version, (s) => soloBuy(s, body.item), body, request);
     }
   } catch (err) {
     await grantPoints(env, user.id, ITEM_BUY_COST, 'item_refund', crypto.randomUUID());
@@ -385,6 +409,7 @@ async function buySoloItem(request: Request, env: Env): Promise<Response> {
     await grantPoints(env, user.id, ITEM_BUY_COST, 'item_refund', crypto.randomUUID());
     throw new HttpError(409, '다른 요청과 겹쳤어요. 다시 시도해 주세요');
   }
+  track(request, 'solo_buy', { game: gameId, item: body.item, cost: ITEM_BUY_COST }, user.id);
   const me = await env.DB.prepare('SELECT points FROM users WHERE id = ?').bind(user.id).first<{ points: number }>();
   return json({ ...((await res.json()) as Record<string, unknown>), balance: me?.points ?? 0 });
 }
@@ -426,6 +451,7 @@ async function submitRanking(request: Request, env: Env): Promise<Response> {
   const entry = (inserted.results as RankingRow[])[0];
   if (!marked.meta.changes || !entry) throw new HttpError(409, '이미 랭킹에 등록한 게임이에요');
 
+  track(request, 'rank_submit', { game: gameId, score: entry.score });
   const thisWeek = weekStart(now);
   return json(
     {
@@ -492,7 +518,7 @@ async function listRankings(request: Request, url: URL, env: Env): Promise<Respo
   });
 }
 
-async function route(request: Request, env: Env): Promise<Response> {
+async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
   const key = `${request.method} ${url.pathname.replace(/\/+$/, '')}`;
   switch (key) {
@@ -518,7 +544,9 @@ async function route(request: Request, env: Env): Promise<Response> {
     case 'POST /api/solo/score':
       return updateSolo(request, env, (s, body) => soloScore(s, body.category));
     case 'POST /api/solo/item':
-      return updateSolo(request, env, (s, body) => soloItem(s, body.item, body.item === 'flip' ? body.index : body.category));
+      return updateSolo(request, env, (s, body) => soloItem(s, body.item, body.item === 'flip' ? body.index : body.category), 'solo_item');
+    case 'POST /api/log':
+      return receiveLog(request, env, (p) => ctx.waitUntil(p));
     case 'POST /api/solo/buy':
       return buySoloItem(request, env);
     case 'GET /api/rankings':
@@ -540,7 +568,7 @@ async function route(request: Request, env: Env): Promise<Response> {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     // api.ohsangplay.com/yahchoo/… 로 들어오면 /yahchoo를 떼고 처리한다.
     request = withoutPrefix(request);
     const cors = corsHeaders(request, env);
@@ -550,15 +578,18 @@ export default {
     let response: Response;
     const started = Date.now();
     try {
-      response = await route(request, env);
+      response = await route(request, env, ctx);
     } catch (err) {
       if (err instanceof HttpError) {
         response = json({ error: err.message }, err.status);
       } else {
         console.error(err);
+        ctx.waitUntil(logServerError(env, request, err));
         response = json({ error: '잠시 후 다시 시도해 주세요' }, 500);
       }
     }
+    const evs = takeEvents(request);
+    if (evs.length) ctx.waitUntil(writeEvents(env, evs));
     // WebSocket 연결 응답(101)은 그대로 돌려준다.
     if (response.status === 101 || response.webSocket) return response;
     for (const [k, v] of Object.entries(cors)) response.headers.set(k, v);
@@ -567,12 +598,61 @@ export default {
     return response;
   },
 
-  /** 오래된 혼자 하기 게임과 만료된 로그인을 하루에 한 번 정리한다. */
+  /**
+   * 하루에 한 번: 어제(한국 시간) 사용 기록 집계 → 끝내지 않고 버려진 혼자 하기 판 기록 →
+   * 오래된 혼자 하기 게임·만료된 로그인·90일 지난 사용 기록 정리.
+   */
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
-    const now = Date.now();
-    await env.DB.batch([
-      env.DB.prepare('DELETE FROM solo_games WHERE updated_at < ?').bind(now - GAME_RETENTION_MS),
-      env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now),
-    ]);
+    await dailyJob(env, Date.now());
   },
 } satisfies ExportedHandler<Env>;
+
+/** 매일 정리 (테스트에서도 부른다) */
+export async function dailyJob(env: Env, now: number): Promise<void> {
+  const cutoff = now - GAME_RETENTION_MS;
+  // 지우기 전에, 끝내지 않은 혼자 하기 판을 '중도 포기'로 남긴다 (몇 칸까지 채웠는지).
+  const { results: dropped } = await env.DB.prepare(
+    'SELECT id, state, user_id, started_at, updated_at FROM solo_games WHERE updated_at < ? AND finished_at IS NULL LIMIT 2000',
+  )
+    .bind(cutoff)
+    .all<{ id: string; state: string; user_id: string | null; started_at: number; updated_at: number }>();
+  if (dropped.length) {
+    await writeEvents(
+      env,
+      dropped.map((g) => {
+        let filled = 0;
+        let items = false;
+        try {
+          const st = parseState(g.state);
+          filled = Object.values(st.sheet).filter((v) => v !== null && v !== undefined).length;
+          items = !!st.items;
+        } catch {
+          // 상태를 못 읽으면 0칸
+        }
+        return { name: 'solo_abandon', at: g.updated_at, userId: g.user_id, data: { game: g.id, filled, items, ms: g.updated_at - g.started_at } };
+      }),
+    );
+  }
+  const yesterday = kstDay(now) - 86_400_000;
+  await env.DB.batch(aggregateStatements(env, yesterday));
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM solo_games WHERE updated_at < ?').bind(cutoff),
+    env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now),
+    env.DB.prepare('DELETE FROM events WHERE at < ?').bind(now - EVENT_RETENTION_MS),
+    env.DB.prepare('DELETE FROM error_log WHERE at < ?').bind(now - 7 * 86_400_000),
+  ]);
+}
+
+/** 예상 못 한 서버 오류: error_log(7일)와 사용 기록에 남긴다. */
+async function logServerError(env: Env, request: Request, err: unknown): Promise<void> {
+  const e = err instanceof Error ? err : new Error(String(err));
+  const place = `${request.method} ${new URL(request.url).pathname}`;
+  try {
+    await env.DB.prepare('INSERT INTO error_log (at, place, message, stack) VALUES (?, ?, ?, ?)')
+      .bind(Date.now(), place, e.message.slice(0, 500), (e.stack ?? '').slice(0, 1500))
+      .run();
+  } catch {
+    // 무시
+  }
+  await writeEvents(env, [{ name: 'server_error', client: clientOf(request), data: { place, msg: e.message.slice(0, 200) } }]);
+}

@@ -1,3 +1,4 @@
+import { clientTag } from './client.js';
 import { DOUBLE_DAILY_LIMIT } from './points.js';
 // 계정: 로그인 토큰 보관, 서버 요청, 구글 로그인 버튼, 내 정보(포인트·아바타) 상태.
 
@@ -68,7 +69,7 @@ const API_TIMEOUT_MS = 8000;
 export async function api(path, body) {
   const base = apiBase();
   if (!base) throw new ApiError('서버가 연결되지 않았어요', 0);
-  const headers = {};
+  const headers = { 'X-Client': clientTag() };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   // 휴대폰에서 연결이 끊기거나(앱이 뒤로 갔다 오면 낡은 연결이 남기도 함) 응답이 오지 않으면 끝없이 기다리지 않는다.
@@ -209,6 +210,21 @@ export async function doublePoints(kind, ref) {
     if (me && /다 받았어요/.test(err?.message ?? '')) setMe({ ...me, double: { ...(me.double ?? { limit: DOUBLE_DAILY_LIMIT }), left: 0 } });
     throw err;
   }
+}
+
+/**
+ * 출석: 오늘 한 판을 끝낸 뒤 부른다. → { granted, streak, points, bonus, balance, need? }
+ * 오늘 이미 받았거나 아직 판을 안 끝냈으면 granted: false.
+ */
+export async function attend() {
+  const data = await api('/api/attend', {});
+  if (me) setMe({ ...me, points: data.balance ?? me.points, attend: { ...(me.attend ?? {}), today: !!data.today, streak: data.streak } });
+  return data;
+}
+
+/** 출석 상태 { today, streak, points, weekBonus } (모르면 null) */
+export function attendStatus() {
+  return me?.attend ?? null;
 }
 
 /** 오늘 남은 '광고 보고 2배' 횟수 { left, limit } (모르면 null) */

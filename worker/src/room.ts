@@ -3,6 +3,7 @@ import type { Env } from './index';
 import { grantPoints, spendPoints, userFromToken } from './account';
 import { JEERS, itemBuyCost } from '../../web/js/points.js';
 import { parseAvatar } from '../../web/js/avatar.js';
+import { type ClientInfo, type Ev, parseClientTag, writeEvents } from './events';
 import {
   RoomError,
   type RoomState,
@@ -47,6 +48,8 @@ interface Attachment {
   name?: string;
   userId?: string;
   avatar?: unknown;
+  /** 사용 기록용 기기 정보 (기기 ID·플랫폼·버전·국가) */
+  client?: ClientInfo;
 }
 
 const WATCH_TAG = 'watch';
@@ -112,6 +115,27 @@ export class YachtRoom extends DurableObject<Env> {
   }
 
   private async save(state: RoomState): Promise<void> {
+    const game = state.game;
+    if (state.phase === 'finished' && game && !game.rewardsGranted) {
+      // 판이 끝난 순간 한 번 (takeRewards가 rewardsGranted를 켠다)
+      const totals = Object.values(game.sheets).map((sh) => Object.values(sh).reduce<number>((a, v) => a + (typeof v === 'number' ? v : 0), 0));
+      this.emit([
+        {
+          name: 'match_end',
+          data: {
+            code: state.code,
+            mode: state.mode,
+            items: !!state.items,
+            match: state.match,
+            reason: game.endReason,
+            players: state.players.length,
+            left: state.players.filter((p) => p.left).length,
+            logged: state.players.filter((p) => p.userId).length,
+            top: Math.max(0, ...totals),
+          },
+        },
+      ]);
+    }
     const grant = this.takeRewards(state);
     await this.ctx.storage.put('state', state);
     if (grant) this.ctx.waitUntil(grant());
@@ -186,6 +210,20 @@ export class YachtRoom extends DurableObject<Env> {
         this.env.DB.prepare('DELETE FROM error_log WHERE at < ?').bind(now - 7 * 86_400_000),
       ]).then(() => undefined, () => undefined),
     );
+    this.emit([{ name: 'server_error', data: { place, msg: e.message.slice(0, 200) } }]);
+  }
+
+  /** 사용 기록. 방 진행을 막지 않게 따로 저장한다. */
+  private emit(evs: Ev[]): void {
+    if (evs.length) this.ctx.waitUntil(writeEvents(this.env, evs));
+  }
+
+  /** 참가자(playerId)의 기록: 기기 정보는 그 사람 연결에서, 계정은 방 상태에서 */
+  private playerEv(state: RoomState, playerId: string, name: string, data: Record<string, unknown>): Ev {
+    const ws = this.ctx.getWebSockets(playerId)[0];
+    const att = ws ? (ws.deserializeAttachment() as Attachment | null) : null;
+    const userId = state.players.find((p) => p.id === playerId)?.userId ?? null;
+    return { name, client: att?.client ?? null, userId, data: { code: state.code, mode: state.mode, items: !!state.items, ...data } };
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -227,6 +265,7 @@ export class YachtRoom extends DurableObject<Env> {
       }
       const state = await this.load();
       if (!state) return YachtRoom.reject('없는 방이에요. 코드를 확인해 주세요', 4004);
+      const info = parseClientTag(url.searchParams.get('c'), url.searchParams.get('cc'));
 
       // 자리가 없거나 게임이 이미 시작했으면(또는 관전을 원하면) 관전자로 들어온다.
       const requestedId = url.searchParams.get('playerId');
@@ -242,12 +281,14 @@ export class YachtRoom extends DurableObject<Env> {
         } catch {
           // 이름이 없거나 이상하면 '관전자'
         }
-        server.serializeAttachment({ playerId: null, name } satisfies Attachment);
+        server.serializeAttachment({ playerId: null, name, client: info } satisfies Attachment);
+        this.emit([{ name: 'room_join', client: info, data: { code: state.code, mode: state.mode, items: !!state.items, watch: true, phase: state.phase } }]);
         server.send(JSON.stringify({ type: 'welcome', playerId: null, spectator: true }));
         this.broadcast(state);
         return new Response(null, { status: 101, webSocket: client });
       }
 
+      const rejoin = isSeated(state, requestedId);
       let playerId: string;
       try {
         playerId = join(
@@ -276,7 +317,10 @@ export class YachtRoom extends DurableObject<Env> {
       const pair = new WebSocketPair();
       const [client, server] = [pair[0], pair[1]];
       this.ctx.acceptWebSocket(server, [playerId]);
-      server.serializeAttachment({ playerId } satisfies Attachment);
+      server.serializeAttachment({ playerId, client: info } satisfies Attachment);
+      if (!rejoin) {
+        this.emit([{ name: 'room_join', client: info, data: { code: state.code, mode: state.mode, items: !!state.items, watch: false, seats: state.players.length } }]);
+      }
       server.send(JSON.stringify({ type: 'welcome', playerId }));
 
       await this.save(state);
@@ -384,6 +428,7 @@ export class YachtRoom extends DurableObject<Env> {
         this.broadcast(s);
       });
       if (!granted) await grantPoints(this.env, userId, cost, 'item_refund', crypto.randomUUID());
+      else this.emit([this.playerEv(state, playerId, 'match_buy', { item, cost })]);
       const row = await this.env.DB.prepare('SELECT points FROM users WHERE id = ?').bind(userId).first<{ points: number }>();
       try {
         ws.send(JSON.stringify({ type: 'balance', points: row?.points ?? 0 }));
@@ -410,6 +455,7 @@ export class YachtRoom extends DurableObject<Env> {
     }
 
     const now = Date.now();
+    const phaseBefore = state.phase;
     try {
       // 차례 시간이 지난 상태에서 들어온 요청은 먼저 시간 초과를 반영한다.
       expireTurn(state, now, secureRandom);
@@ -469,6 +515,7 @@ export class YachtRoom extends DurableObject<Env> {
       throw err;
     }
 
+    this.emit(this.actionEvents(state, playerId, data, phaseBefore));
     await this.save(state);
     if (data.type === 'leave') {
       // 나간 사람에게는 더 보내지 않는다.
@@ -480,6 +527,35 @@ export class YachtRoom extends DurableObject<Env> {
       }
     }
     this.broadcast(state);
+  }
+
+  /** 성공한 행동 중 남길 것 (굴리기·고정·적기는 너무 많아서 판 결과로만 남긴다) */
+  private actionEvents(state: RoomState, playerId: string, data: Record<string, unknown>, phaseBefore: string): Ev[] {
+    switch (data.type) {
+      case 'start':
+        return [
+          this.playerEv(state, playerId, 'match_start', {
+            match: state.match,
+            players: state.players.length,
+            logged: state.players.filter((p) => p.userId).length,
+          }),
+        ];
+      case 'item': {
+        const ev = state.game?.lastItem;
+        const extra: Record<string, unknown> = { item: data.item };
+        if (ev && ev.item === 'attack') {
+          extra.hit = ev.category ?? null;
+          extra.erased = typeof ev.score === 'number' ? ev.score : null;
+        }
+        return [this.playerEv(state, playerId, 'match_item', extra)];
+      }
+      case 'leave':
+        return [this.playerEv(state, playerId, 'match_leave', { phase: phaseBefore })];
+      case 'rematch':
+        return [this.playerEv(state, playerId, 'match_rematch', {})];
+      default:
+        return [];
+    }
   }
 
   /**
@@ -513,6 +589,8 @@ export class YachtRoom extends DurableObject<Env> {
       if (!target) return;
       this.lastCheer.set(ws, now);
       this.sendAll({ type: 'cheer', ...target });
+      // 누가 보냈는지는 남기지 않는다 (횟수만)
+      if (state) this.emit([{ name: 'cheer', data: { code: state.code } }]);
       return;
     }
 
@@ -542,6 +620,8 @@ export class YachtRoom extends DurableObject<Env> {
       }
       // 누가 던졌는지는 보내지 않는다 (익명).
       this.sendAll({ type: 'jeer', action, ...target });
+      // 누가 던졌는지는 남기지 않는다 (종류와 횟수만)
+      this.emit([{ name: 'jeer', data: { code: state?.code ?? null, action, cost } }]);
     }
   }
 
@@ -576,6 +656,12 @@ export class YachtRoom extends DurableObject<Env> {
 
     const state = await this.load();
     if (!state) return;
+    const seated = state.players.find((p) => p.id === playerId);
+    if (state.phase === 'playing' && state.game && seated && !seated.left && seated.connected !== false) {
+      // 게임 중에 앱을 닫거나 연결이 끊김 (나가기 버튼은 match_leave). 몇 칸까지 채웠는지 같이 남긴다.
+      const filled = Object.values(state.game.sheets[playerId] ?? {}).filter((v) => typeof v === 'number').length;
+      this.emit([{ name: 'match_drop', client: att.client ?? null, userId: seated.userId ?? null, data: { code: state.code, mode: state.mode, items: !!state.items, filled } }]);
+    }
     disconnect(state, playerId, Date.now());
     await this.save(state);
     this.broadcast(state);
@@ -620,6 +706,10 @@ export class YachtRoom extends DurableObject<Env> {
     const idle = sockets.length === 0 && now - state.updatedAt >= IDLE_MS;
     const abandoned = now - state.updatedAt >= ABANDON_MS;
     if (idle || abandoned) {
+      if (state.phase === 'playing' && state.game) {
+        // 다들 나가서 판이 끝나지 못하고 방이 닫힘
+        this.emit([{ name: 'match_end', data: { code: state.code, mode: state.mode, items: !!state.items, match: state.match, reason: 'idle', players: state.players.length, left: state.players.filter((p) => p.left).length, logged: state.players.filter((p) => p.userId).length, top: null } }]);
+      }
       for (const ws of sockets) {
         YachtRoom.sendError(ws, '오래 움직임이 없어 방이 닫혔어요', true);
         try {

@@ -1155,3 +1155,166 @@ html { touch-action: manipulation; }
 .attack-target .ck { margin-left: auto; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); }
 .attack-target[aria-pressed="true"] .ck { border-color: var(--signal-red); box-shadow: inset 0 0 0 5px var(--signal-red); }
 #attack-go:disabled { opacity: .4; }
+
+/* ---------- 홈: 랭킹·내 기록, 설정 버튼 ---------- */
+.home-sub { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.home-actions .btn-ghost .ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+.account-bar { justify-content: space-between; align-items: center; }
+.account-bar .gear { color: #fff; background: rgba(255, 255, 255, .12); width: 40px; height: 40px; }
+.account-bar .gear:hover { background: rgba(255, 255, 255, .2); }
+
+/* ---------- 출석 ---------- */
+.attend {
+  display: flex; align-items: center; gap: 12px; margin-bottom: 14px; padding: 12px 14px;
+  border-radius: var(--radius-m); background: color-mix(in srgb, var(--signal-yellow) 18%, var(--paper));
+  text-align: left;
+}
+.attend .dots { display: flex; gap: 5px; flex: none; }
+.attend .dots i { width: 12px; height: 12px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.attend .dots i.on { background: var(--signal-yellow); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 25%, transparent); }
+.attend .dots i.seven { width: 16px; height: 16px; margin-top: -2px; }
+.attend .tx { display: grid; min-width: 0; }
+.attend .tx b { font-size: 15px; }
+.attend .tx small { color: var(--ink-soft); font-size: 13px; }
+.attend-chip {
+  margin: 0 0 12px; padding: 8px 12px; border-radius: var(--radius-s); text-align: center; font-weight: 700;
+  background: color-mix(in srgb, var(--signal-yellow) 30%, var(--paper));
+}
+
+/* ---------- 설정 ---------- */
+.settings-card h2 { font-size: 30px; margin-bottom: 8px; }
+.set-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.set-row > span { flex: 1; display: grid; min-width: 0; }
+.set-row small { color: var(--ink-soft); font-size: 13px; }
+.set-row input[type=checkbox] {
+  appearance: none; flex: none; width: 52px; height: 30px; border-radius: 999px; margin: 0;
+  background: color-mix(in srgb, var(--ink) 22%, transparent); position: relative; cursor: pointer; transition: background .15s;
+}
+.set-row input[type=checkbox]::after {
+  content: ''; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .15s;
+}
+.set-row input[type=checkbox]:checked { background: var(--kelp); }
+.set-row input[type=checkbox]:checked::after { transform: translateX(22px); }
+.set-row input:focus-visible { outline: 3px solid var(--sea-blue); outline-offset: 2px; }
+.set-vol input { flex: 1 1 140px; accent-color: var(--navy); min-height: 30px; }
+.set-vol.off { opacity: .45; }
+.set-note { color: var(--ink-soft); font-size: 13px; margin: 14px 0; }
+
+/* ---------- 내 기록 ---------- */
+.stats-sec { margin-top: 22px; }
+.stats-sec h3 { font-family: var(--display); font-weight: 400; font-size: 24px; margin: 0 0 10px; }
+.stats-big, .stats-small { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.stats-big .fig, .stats-small .fig {
+  display: grid; justify-items: center; gap: 2px; padding: 12px 6px; border-radius: var(--radius-m);
+  background: var(--paper); border: 1px solid var(--line); text-align: center;
+}
+.stats-big .fig b { font-family: var(--display); font-weight: 400; font-size: 38px; line-height: 1; }
+.stats-small { margin-top: 8px; }
+.stats-small .fig b { font-size: 20px; }
+.fig span { color: var(--ink-soft); font-size: 13px; }
+.fig.hl { background: var(--navy); border-color: var(--navy); color: #fff; }
+.fig.hl span { color: #c9d3ea; }
+.recent {
+  display: flex; align-items: flex-end; gap: 3px; height: 110px; margin-top: 12px; padding: 10px 10px 0;
+  border-radius: var(--radius-m) var(--radius-m) 0 0; background: var(--paper); border: 1px solid var(--line); border-bottom: 0;
+}
+.recent .bar { flex: 1; min-width: 0; max-width: 26px; border-radius: 3px 3px 0 0; background: color-mix(in srgb, var(--navy) 55%, var(--paper)); }
+.recent .bar.items { background: color-mix(in srgb, var(--signal-red) 55%, var(--paper)); }
+.recent .bar.best { background: var(--signal-yellow); }
+.recent-cap {
+  display: flex; justify-content: space-between; padding: 6px 10px 8px; font-size: 13px; color: var(--ink-soft);
+  border: 1px solid var(--line); border-top: 2px solid var(--ink); border-radius: 0 0 var(--radius-m) var(--radius-m); background: var(--paper);
+}
+.cat-avg { border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--paper); overflow: hidden; }
+.cat-avg .ca { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) 3em; align-items: center; gap: 10px; padding: 7px 12px; border-top: 1px solid var(--line); font-size: 14px; }
+.cat-avg .ca:first-child { border-top: 0; }
+.cat-avg .ca.lower-start { border-top: 2px solid var(--ink); }
+.cat-avg .track { height: 10px; border-radius: 999px; background: var(--sail); overflow: hidden; }
+.cat-avg .fill { display: block; height: 100%; border-radius: 999px; background: var(--sea-blue); }
+.cat-avg .v { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+.mode-list { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; color: var(--ink-soft); font-size: 14px; }
+.stats-empty { text-align: center; padding: 30px 0 10px; }
+.stats-empty p { color: var(--ink-soft); }
+.stats-note { color: var(--ink-soft); font-size: 13px; text-align: center; margin-top: 22px; }
+.recent-cap .key { display: inline-flex; align-items: center; gap: 4px; }
+.recent-cap .key i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.recent-cap .key .k-best { background: var(--signal-yellow); }
+.recent-cap .key .k-items { background: color-mix(in srgb, var(--signal-red) 55%, var(--paper)); margin-left: 6px; }
+.stats-none { color: var(--ink-soft); margin: 0; padding: 14px; border: 1px dashed var(--line); border-radius: var(--radius-m); text-align: center; }
+@media (prefers-color-scheme: dark) {
+  .fig.hl { background: var(--sea-blue); border-color: var(--sea-blue); }
+  .fig.hl span { color: #e3ebfb; }
+  .recent .bar { background: color-mix(in srgb, var(--sea-blue) 60%, var(--paper)); }
+  .recent .bar.items, .recent-cap .key .k-items { background: color-mix(in srgb, var(--signal-red) 75%, var(--paper)); }
+}
+
+/* ---------- 겨울 테마 (html.winter, js/winter.js) ---------- */
+.winter {
+  --snow-dots:
+    radial-gradient(circle at 18px 26px, rgba(255, 255, 255, .95) 2.2px, transparent 3px),
+    radial-gradient(circle at 96px 70px, rgba(255, 255, 255, .8) 1.6px, transparent 2.4px),
+    radial-gradient(circle at 150px 140px, rgba(255, 255, 255, .9) 2px, transparent 2.8px),
+    radial-gradient(circle at 60px 160px, rgba(255, 255, 255, .7) 1.4px, transparent 2.2px),
+    radial-gradient(circle at 40px 60px, rgba(255, 255, 255, .95) 3.2px, transparent 4px),
+    radial-gradient(circle at 200px 190px, rgba(255, 255, 255, .85) 2.8px, transparent 3.6px),
+    radial-gradient(circle at 150px 30px, rgba(255, 255, 255, .7) 2.4px, transparent 3.2px);
+  --snow-size: 180px 180px, 180px 180px, 180px 180px, 180px 180px, 260px 260px, 260px 260px, 260px 260px;
+  --bank: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 30' preserveAspectRatio='none'%3E%3Cpath d='M0 30V15C40 4 80 4 120 12s80 10 120 0 90-10 130 2c15 4 25 3 30 1v17z'/%3E%3C/svg%3E");
+  --cap: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 40'%3E%3Cpath d='M3 36C1 22 10 11 26 10 32 2 49-1 58 6c9-6 27-3 32 7 9 4 11 15 7 23-2 4-7 4-9 0-3 4-9 4-11 0H24c-2 4-9 4-11 0-3 4-8 4-10 0z'/%3E%3C/svg%3E");
+  --drift: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 20' preserveAspectRatio='none'%3E%3Cpath d='M0 0h120v8c-10 6-20 2-28 0-6 6-14 8-20 2-10-4-20 4-28 2-8-2-14 4-22 0-8-4-14 2-22-2z'/%3E%3C/svg%3E");
+}
+@keyframes snowfall {
+  from { background-position: 0 0, 0 0, 0 0, 0 0, 0 0, 0 0, 0 0; }
+  to { background-position: 30px 180px, -20px 180px, 20px 180px, -30px 180px, 40px 260px, -40px 260px, 20px 260px; }
+}
+
+/* 홈: 눈 내리기 + 아래쪽 눈 언덕 */
+.winter .home-hero { isolation: isolate; }
+.winter .home-hero::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background-image: var(--snow-dots); background-size: var(--snow-size);
+  animation: snowfall 14s linear infinite;
+}
+.winter .home-hero::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 26px; pointer-events: none;
+  background: var(--sail);
+  -webkit-mask: var(--bank) 0 0 / 400px 100% repeat-x; mask: var(--bank) 0 0 / 400px 100% repeat-x;
+}
+.winter .home-hero { padding-bottom: 50px; }
+
+/* 홈 주사위에 쌓인 눈 */
+.winter .home-dice .die::before {
+  content: ''; position: absolute; left: -7%; right: -7%; top: calc(var(--size) * -.2); height: calc(var(--size) * .42);
+  background: #fff; filter: drop-shadow(0 2px 0 #cfdcf0);
+  -webkit-mask: var(--cap) center / 100% 100% no-repeat; mask: var(--cap) center / 100% 100% no-repeat;
+}
+
+/* 위쪽 막대: 아래 가장자리에 눈 */
+.winter .topbar { position: relative; }
+.winter .topbar::after, .winter .game-bar::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -9px; height: 10px; pointer-events: none;
+  background: #fff;
+  -webkit-mask: var(--drift) 0 0 / 120px 100% repeat-x; mask: var(--drift) 0 0 / 120px 100% repeat-x;
+}
+
+/* 주사위 판: 테두리에 쌓인 눈 + 살짝 내리는 눈 */
+.winter .tray::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .35;
+  background-image: var(--snow-dots); background-size: var(--snow-size);
+  animation: snowfall 20s linear infinite;
+}
+.winter .tray::after {
+  content: ''; position: absolute; left: 0; right: 0; top: 0; height: 14px; pointer-events: none;
+  background: #fff;
+  -webkit-mask: var(--drift) 0 0 / 120px 100% repeat-x; mask: var(--drift) 0 0 / 120px 100% repeat-x;
+}
+.winter .tray > .dice, .winter .tray > .tray-hint { position: relative; }
+
+@media (prefers-color-scheme: dark) {
+  .winter .topbar::after, .winter .game-bar::after, .winter .tray::after { background: #dfe7f5; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .winter .home-hero::before, .winter .tray::before { animation: none; }
+}
+canvas.snowfall { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 15; pointer-events: none; }
