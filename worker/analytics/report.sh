@@ -55,9 +55,12 @@ SELECT CASE WHEN json_extract(data,'\$.items') THEN '아이템전' ELSE '기본�
 q "같이 하기: 방식별" "
 SELECT json_extract(data,'\$.mode') AS 방식,
        CASE WHEN json_extract(data,'\$.items') THEN '아이템전' ELSE '기본전' END AS 규칙,
-       SUM(name='room_create') AS 방생성, SUM(name='match_start') AS 시작, SUM(name='match_end') AS 끝,
-       SUM(name='match_leave' AND json_extract(data,'\$.phase')='playing') AS 중간에나감
-  FROM events WHERE at >= ${SINCE} AND name IN ('room_create','match_start','match_end','match_leave')
+       SUM(name='room_create') AS 방생성, SUM(name='match_start') AS 시작,
+       SUM(name='match_end' AND COALESCE(json_extract(data,'\$.reason'),'') <> 'idle') AS 끝,
+       SUM(name='match_end' AND json_extract(data,'\$.reason') = 'idle') AS 못끝내고닫힘,
+       SUM(name='match_leave' AND json_extract(data,'\$.phase')='playing') AS 나가기버튼,
+       SUM(name='match_drop') AS 앱닫음·끊김
+  FROM events WHERE at >= ${SINCE} AND name IN ('room_create','match_start','match_end','match_leave','match_drop')
  GROUP BY 방식, 규칙 ORDER BY 방생성 DESC"
 
 q "초대 흐름" "

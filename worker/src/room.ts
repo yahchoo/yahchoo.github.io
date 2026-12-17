@@ -656,6 +656,12 @@ export class YachtRoom extends DurableObject<Env> {
 
     const state = await this.load();
     if (!state) return;
+    const seated = state.players.find((p) => p.id === playerId);
+    if (state.phase === 'playing' && state.game && seated && !seated.left && seated.connected !== false) {
+      // 게임 중에 앱을 닫거나 연결이 끊김 (나가기 버튼은 match_leave). 몇 칸까지 채웠는지 같이 남긴다.
+      const filled = Object.values(state.game.sheets[playerId] ?? {}).filter((v) => typeof v === 'number').length;
+      this.emit([{ name: 'match_drop', client: att.client ?? null, userId: seated.userId ?? null, data: { code: state.code, mode: state.mode, items: !!state.items, filled } }]);
+    }
     disconnect(state, playerId, Date.now());
     await this.save(state);
     this.broadcast(state);
@@ -700,6 +706,10 @@ export class YachtRoom extends DurableObject<Env> {
     const idle = sockets.length === 0 && now - state.updatedAt >= IDLE_MS;
     const abandoned = now - state.updatedAt >= ABANDON_MS;
     if (idle || abandoned) {
+      if (state.phase === 'playing' && state.game) {
+        // 다들 나가서 판이 끝나지 못하고 방이 닫힘
+        this.emit([{ name: 'match_end', data: { code: state.code, mode: state.mode, items: !!state.items, match: state.match, reason: 'idle', players: state.players.length, left: state.players.filter((p) => p.left).length, logged: state.players.filter((p) => p.userId).length, top: null } }]);
+      }
       for (const ws of sockets) {
         YachtRoom.sendError(ws, '오래 움직임이 없어 방이 닫혔어요', true);
         try {
