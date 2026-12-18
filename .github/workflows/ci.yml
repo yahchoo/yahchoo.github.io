@@ -159,6 +159,18 @@ jobs:
           npx wrangler secret bulk "$RUNNER_TEMP/apple-secrets.json"
           rm -f "$RUNNER_TEMP/apple-secrets.json"
 
+      # 리포트 사이트(report.ohsangplay.com)가 기록을 가져갈 때 쓰는 비밀번호. 리포트 저장소의 KEY_YAHCHOO와 같은 값.
+      - name: Set stats key
+        if: steps.cf.outputs.ready == 'true'
+        env:
+          STATS_KEY: ${{ secrets.STATS_KEY }}
+        run: |
+          if [ -z "$STATS_KEY" ]; then
+            echo "::notice::저장소 Secret STATS_KEY가 없어 리포트 사이트 연결 없이 배포합니다."
+            exit 0
+          fi
+          printf '%s' "$STATS_KEY" | npx wrangler secret put STATS_KEY
+
       - name: Health check
         if: steps.deploy.outputs.url != ''
         env:

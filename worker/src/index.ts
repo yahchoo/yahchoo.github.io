@@ -22,6 +22,7 @@ import { accountRoute, grantPoints, optionalUser, requireUser, spendPoints } fro
 import { parseAvatar } from '../../web/js/avatar.js';
 import { ITEM_BUY_COST, scorePoints } from '../../web/js/points.js';
 import { withoutPrefix } from './routing';
+import { appStats } from './stats';
 import { EVENT_RETENTION_MS, aggregateStatements, clientOf, countryOf, kstDay, receiveLog, takeEvents, track, writeEvents } from './events';
 
 export { YachtRoom };
@@ -42,6 +43,8 @@ export interface Env {
   APPLE_TEAM_ID?: string;
   APPLE_SIGNIN_KEY_ID?: string;
   APPLE_SIGNIN_P8?: string;
+  /** 리포트 서버가 기록을 가져갈 때 쓰는 비밀번호 (리포트 저장소의 KEY_YAHCHOO와 같은 값) */
+  STATS_KEY?: string;
 }
 
 function isAllowedOrigin(origin: string, env: Env): boolean {
@@ -558,6 +561,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
       if (account) return account;
       const solo = /^GET \/api\/solo\/([0-9a-f-]+)$/.exec(key);
       if (solo) return getSolo(env, solo[1]);
+      if (key === 'GET /api/stats') return appStats(request, env);
       const ws = /^GET \/api\/rooms\/([A-Za-z0-9]+)\/ws$/.exec(key);
       if (ws) return connectRoom(request, env, ws[1].toUpperCase(), url);
       const where = /^GET \/api\/rooms\/([A-Za-z0-9]+)\/where$/.exec(key);
