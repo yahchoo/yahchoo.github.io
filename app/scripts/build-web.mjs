@@ -23,6 +23,7 @@ fs.writeFileSync(
     "export const ADSENSE_CLIENT = '';",
     'export const ADSENSE_SLOTS = {};',
     'export const APP = true;',
+    'export const POGL = false;',
     '',
   ].join('\n'),
 );

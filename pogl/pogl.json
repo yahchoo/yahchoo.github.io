@@ -1,0 +1,9 @@
+{
+  "runtimeContractVersion": 1,
+  "title": "오늘도 야추",
+  "summary": "주사위 5개로 족보를 맞추는 야추. 혼자 최고 점수에 도전하거나 방 코드로 친구와 1:1, 1:1:1, 2:2로 겨뤄요.",
+  "genre": "puzzle",
+  "players": 1,
+  "minPlayers": 1,
+  "matchmaking": "backfill"
+}

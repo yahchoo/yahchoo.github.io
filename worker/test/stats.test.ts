@@ -27,3 +27,13 @@ describe('mapEvent (리포트 칸으로 바꾸기)', () => {
     expect(mapEvent('rank_submit', { score: 300 })).toEqual([{ ev: 'rank_submit' }]);
   });
 });
+
+describe('Pogl 기록', () => {
+  it('2배 패스 이벤트', () => {
+    expect(mapEvent('pass_offer', { where: 'result' })).toEqual([{ ev: 'pass_offer', mode: 'result' }]);
+    expect(mapEvent('pass_buy', { ok: true })).toEqual([{ ev: 'pass_buy', k: 'ok' }]);
+    expect(mapEvent('pass_buy', { ok: false })).toEqual([{ ev: 'pass_buy', k: 'no' }]);
+    expect(mapEvent('double_free', { kind: 'solo' })).toEqual([{ ev: 'double_free', mode: 'solo' }]);
+    expect(mapEvent('double_pass', { kind: 'match' })).toEqual([{ ev: 'double_pass', mode: 'match' }]);
+  });
+});

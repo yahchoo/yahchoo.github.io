@@ -98,6 +98,13 @@ export function mapEvent(name: string, d: Data): StatRow[] {
       return [{ ev: 'shop_buy', k: str(d.item) }];
     case 'ad_reward':
       return [{ ev: 'ad_reward', k: d.watched ? 'watched' : 'skipped', mode: str(d.kind) }];
+    case 'pass_offer':
+      return [{ ev: 'pass_offer', mode: str(d.where) }];
+    case 'pass_buy':
+      return [{ ev: 'pass_buy', k: d.ok ? 'ok' : 'no' }];
+    case 'double_free':
+    case 'double_pass':
+      return [{ ev: name, mode: str(d.kind) }];
     case 'attend':
       return [{ ev: 'attend', k: num(d.bonus) ? 'week' : 'day' }];
     case 'nickname':
@@ -114,7 +121,7 @@ export function mapEvent(name: string, d: Data): StatRow[] {
   }
 }
 
-/** 플랫폼: 리포트 화면은 ios·android·web으로 거른다 (모바일 웹도 web). 기기 정보가 없던 옛 앱은 '?' */
+/** 플랫폼: 리포트 화면은 ios·android·web·pogl로 거른다 (모바일 웹도 web, Pogl은 따로). 기기 정보가 없던 옛 앱은 '?' */
 const plat = (p: string | null) => (p === 'mweb' ? 'web' : p ?? '?');
 
 function authorized(request: Request, env: Env): boolean {

@@ -2,6 +2,7 @@
 // 게임 결과·아이템 같은 기록은 서버가 직접 남기므로, 여기서는 화면 이동·버튼·오류·연결 상태만 보낸다.
 import { apiBase } from './net.js';
 import { clientTag, versionReady } from './client.js';
+import { POGL } from './flag.js';
 
 const FLUSH_MS = 15_000;
 const FLUSH_SIZE = 20;
@@ -111,7 +112,7 @@ function entryInfo() {
     ref = null;
   }
   return {
-    invite: q.has('room'),
+    invite: !POGL && q.has('room'), // 포글의 room은 포글 방 번호
     ref,
     utm: q.get('utm_source') ?? null,
     standalone: matchMedia?.('(display-mode: standalone)').matches || undefined,

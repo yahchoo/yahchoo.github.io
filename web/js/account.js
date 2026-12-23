@@ -4,6 +4,7 @@ import { DOUBLE_DAILY_LIMIT } from './points.js';
 
 import { GOOGLE_CLIENT_ID } from './config.js';
 import { apiBase } from './net.js';
+import { POGL } from './flag.js';
 
 const TOKEN_KEY = 'yacht.token';
 const ME_KEY = 'yacht.me'; // 화면을 빨리 그리기 위한 마지막 내 정보 (서버가 기준)
@@ -65,8 +66,14 @@ export class ApiError extends Error {
 /** 서버 요청을 이만큼 기다려도 답이 없으면 끊는다. */
 const API_TIMEOUT_MS = 8000;
 
+/** 로그인이 만료됐을 때 조용히 다시 로그인하는 함수 (포글 자동 계정). 성공하면 true. */
+let reauth = null;
+export function setReauth(fn) {
+  reauth = fn;
+}
+
 /** 서버 요청. 로그인했으면 토큰을 붙인다. body가 있으면 POST. */
-export async function api(path, body) {
+export async function api(path, body, retried = false) {
   const base = apiBase();
   if (!base) throw new ApiError('서버가 연결되지 않았어요', 0);
   const headers = { 'X-Client': clientTag() };
@@ -94,14 +101,35 @@ export async function api(path, body) {
   } finally {
     clearTimeout(timer);
   }
-  if (res.status === 401 && token) setSession(null, null); // 로그인이 만료됨
+  if (res.status === 401 && token) {
+    // 로그인이 만료됨
+    if (reauth && !retried) {
+      token = null;
+      if (await reauth().catch(() => false)) return api(path, body, true);
+    }
+    setSession(null, null);
+  }
   if (!res.ok) throw new ApiError(data.error ?? '잠시 후 다시 시도해 주세요', res.status);
   return data;
 }
 
 /** 로그인 기능을 쓸 수 있는지. (구글 클라이언트 ID가 있거나, 로컬 개발) */
 export function loginAvailable() {
+  if (POGL) return false; // 포글은 로그인 화면 없이 자동 계정을 쓴다
   return !!apiBase() && (!!GOOGLE_CLIENT_ID || isLocalDev() || appleLoginAvailable() || googleNativeAvailable());
+}
+
+/* ---------------------------------------------------------------- 포글 자동 계정 (pogl.js) */
+
+export async function poglLogin(key) {
+  const data = await api('/api/auth/pogl', { key });
+  setSession(data.token, data.me);
+  return data.me;
+}
+
+/** 이 기기에 남은 로그인만 지운다 (서버 요청 없음) */
+export function clearSession() {
+  setSession(null, null);
 }
 
 /* ---------------------------------------------------------------- 구글 로그인 (앱 전용, 네이티브) */
@@ -199,15 +227,15 @@ export async function appleLogin() {
 }
 
 /** 앱에서 보상형 광고를 본 뒤: 그 판의 점수 포인트를 한 번 더 받는다. → { points, balance } */
-export async function doublePoints(kind, ref) {
+export async function doublePoints(kind, ref, pass = undefined) {
   try {
-    const data = await api('/api/points/double', { kind, ref });
+    const data = await api('/api/points/double', { kind, ref, pass });
     if (me && data.double) setMe({ ...me, points: data.balance, double: data.double });
     else updatePoints(data.balance);
     return data;
   } catch (err) {
     // 오늘 횟수를 다 썼으면 남은 횟수를 0으로 맞춘다
-    if (me && /다 받았어요/.test(err?.message ?? '')) setMe({ ...me, double: { ...(me.double ?? { limit: DOUBLE_DAILY_LIMIT }), left: 0 } });
+    if (!POGL && me && /다 받았어요/.test(err?.message ?? '')) setMe({ ...me, double: { ...(me.double ?? { limit: DOUBLE_DAILY_LIMIT }), left: 0 } });
     throw err;
   }
 }

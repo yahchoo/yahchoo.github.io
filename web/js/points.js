@@ -35,6 +35,9 @@ export const NICKNAME_CHANGE_COST = 300;
 /** 앱 '광고 보고 포인트 2배'를 하루에 받을 수 있는 횟수 (한국 시간 자정에 다시 채워진다) */
 export const DOUBLE_DAILY_LIMIT = 5;
 
+/** Pogl 빌드: 2배 패스가 없는 사람이 하루에 무료로 2배를 받는 횟수 */
+export const POGL_FREE_DOUBLE = 1;
+
 /** 아이템전: 다 쓴 아이템을 한 번 더 사는 값 (한 판에 종류별로 한 번까지) */
 export const ITEM_BUY_COST = 50;
 /** 공격 아이템은 더 비싸다 */

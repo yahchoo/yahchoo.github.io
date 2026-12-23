@@ -1,0 +1,8 @@
+# test/pogl.test.ts 전용: 로컬 D1만 띄운다
+name = "yacht-dice-pogl-test"
+compatibility_date = "2026-10-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "yacht-dice-test"
+database_id = "00000000-0000-0000-0000-000000000000"

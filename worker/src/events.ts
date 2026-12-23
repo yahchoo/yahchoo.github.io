@@ -6,7 +6,7 @@ import { HttpError, json } from './http';
 /** 원본 이벤트 보관 기간. 이보다 오래된 건 일별 집계만 남기고 지운다. */
 export const EVENT_RETENTION_MS = 90 * 86_400_000;
 
-const PLATFORMS = new Set(['web', 'mweb', 'ios', 'android']);
+const PLATFORMS = new Set(['web', 'mweb', 'ios', 'android', 'pogl']);
 const NAME_RE = /^[a-z][a-z0-9_]{1,31}$/;
 const MAX_DATA = 1500;
 

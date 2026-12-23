@@ -238,7 +238,7 @@ jobs:
           fi
           ADSENSE_SLOTS=$(printf '%s' "$ADSENSE_SLOTS" | jq -c 'map_values(tostring)')
           echo "광고: ${ADSENSE_CLIENT:-없음} $ADSENSE_SLOTS"
-          printf "export const API_BASE = '%s';\nexport const GOOGLE_CLIENT_ID = '%s';\nexport const ADSENSE_CLIENT = '%s';\nexport const ADSENSE_SLOTS = %s;\n" "$API_BASE_URL" "$GOOGLE_CLIENT_ID" "$ADSENSE_CLIENT" "$ADSENSE_SLOTS" > _site/js/config.js
+          printf "export const API_BASE = '%s';\nexport const GOOGLE_CLIENT_ID = '%s';\nexport const ADSENSE_CLIENT = '%s';\nexport const ADSENSE_SLOTS = %s;\nexport const POGL = false;\n" "$API_BASE_URL" "$GOOGLE_CLIENT_ID" "$ADSENSE_CLIENT" "$ADSENSE_SLOTS" > _site/js/config.js
           cat _site/js/config.js
       - uses: actions/upload-pages-artifact@v3
         with:
