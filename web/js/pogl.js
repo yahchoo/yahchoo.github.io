@@ -155,26 +155,30 @@ export async function loadShop() {
   try {
     const { products = [], inventory = [] } = await pogl.shop.list();
     pass.product = products.find((p) => p.sku === PASS_SKU && Number.isFinite(p.priceCoins)) ?? null;
-    pass.owned = inventory.some((i) => i.sku === PASS_SKU && i.qty > 0);
+    pass.owned = inventory.some((i) => i.sku === PASS_SKU && i.qty !== 0);
   } catch (err) {
     pass.product = null;
     console.warn('pogl shop 실패', err);
   }
 }
 
-/** 결제 확인 창은 포글이 띄운다. → 'ok' | 'cancel' | 'fail' */
+/**
+ * 결제 확인 창은 포글이 띄운다. 샀으면 true.
+ * 취소와 결제 실패를 확실히 가를 수 없어서(취소도 오류로 온다) 구별하지 않고, 받은 오류 이름만 기록한다.
+ */
 async function buyPass() {
-  let result;
+  let ok = false;
+  let error;
   try {
     const r = await window.pogl.shop.buy(PASS_SKU);
-    result = r?.ok ? 'ok' : !r?.error || /cancel/i.test(String(r.error)) ? 'cancel' : 'fail';
+    ok = !!r?.ok;
+    if (!ok && r?.error) error = String(r.error).slice(0, 60);
   } catch (err) {
-    console.warn('pogl 구매 실패', err);
-    result = 'fail';
+    error = String(err?.message ?? err).slice(0, 60);
   }
-  if (result === 'ok') pass.owned = true;
-  track('pass_buy', { ok: result === 'ok' });
-  return result;
+  if (ok) pass.owned = true;
+  track('pass_buy', { ok, error });
+  return ok;
 }
 
 function priceTag() {
@@ -195,10 +199,10 @@ function buyButton(cls, { where, toast, after }) {
   b.append(head, el('small', '', '한 번 사면 계속 · 하루 5번까지 자동 2배'));
   b.addEventListener('click', async () => {
     b.disabled = true;
-    const result = await buyPass();
+    const ok = await buyPass();
     b.disabled = false;
-    if (result === 'fail') toast('구매하지 못했어요. 잠시 후 다시 시도해 주세요');
-    if (result === 'ok') after();
+    if (ok) after();
+    else toast('구매하지 않았어요');
   });
   track('pass_offer', { where });
   return b;

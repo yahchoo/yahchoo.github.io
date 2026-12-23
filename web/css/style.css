@@ -1326,6 +1326,8 @@ canvas.snowfall { position: fixed; inset: 0; width: 100%; height: 100%; z-index:
 /* 2배 패스 */
 .pogl .reward .double-offer { min-width: 0; }
 .pogl .reward .double-done { max-width: 100%; box-sizing: border-box; white-space: normal; word-break: keep-all; font-size: 15px; line-height: 1.35; }
+/* 포코 아이콘은 주황색이라 노란 버튼 위에서 안 보인다: 가격을 흰 알약에 담는다 */
+.pogl .btn-pass .poco { padding: 2px 9px 2px 6px; border-radius: 999px; background: #fff; }
 .pogl .btn-pass { display: grid; justify-items: center; gap: 2px; }
 .pass-head { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
 .poco { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
