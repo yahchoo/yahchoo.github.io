@@ -240,6 +240,12 @@ export async function doublePoints(kind, ref, pass = undefined) {
   }
 }
 
+/** 포글: 2배 패스 보유 여부를 서버에 맞춘다 (이름 옆 별 표시용). 바뀌면 화면도 다시 그려진다. */
+export async function savePass(owned) {
+  await api('/api/me/pass', { owned });
+  if (me) setMe({ ...me, pass: owned });
+}
+
 /**
  * 출석: 오늘 한 판을 끝낸 뒤 부른다. → { granted, streak, points, bonus, balance, need? }
  * 오늘 이미 받았거나 아직 판을 안 끝냈으면 granted: false.

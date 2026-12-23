@@ -85,6 +85,8 @@ export interface Player {
   userId?: string | null;
   /** 로그인한 계정의 아바타 (화면에 보여 준다) */
   avatar?: unknown;
+  /** 포글 2배 패스를 가진 계정 (포글 화면에서만 이름 옆에 별) */
+  pass?: boolean;
 }
 
 
@@ -684,12 +686,13 @@ export function decideRewards(state: RoomState): Reward[] {
 }
 
 /** 로그인한 계정을 이 자리에 연결한다 (방에 들어온 뒤 한 번). */
-export function attachAccount(state: RoomState, playerId: string, userId: string, avatar: unknown, now: number): void {
+export function attachAccount(state: RoomState, playerId: string, userId: string, avatar: unknown, now: number, pass = false): void {
   const player = playerOf(state, playerId);
   // 이미 끝난 게임의 포인트는 바꾸지 않는다.
   if (player.userId && player.userId !== userId && state.phase !== 'lobby') throw new RoomError('게임 중에는 계정을 바꿀 수 없어요');
   player.userId = userId;
   player.avatar = avatar;
+  player.pass = pass;
   state.updatedAt = now;
 }
 
@@ -750,6 +753,7 @@ export function viewFor(state: RoomState, playerId: string | null, now: number, 
       connected: p.connected,
       left: p.left,
       avatar: p.avatar ?? null,
+      ...(p.pass ? { pass: true } : {}),
     })),
     game: game
       ? {

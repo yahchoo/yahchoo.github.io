@@ -26,7 +26,7 @@ import { CATEGORY_MAX, loadStats, recordMatch, recordSolo } from './stats.js';
 import { onScreen as winterScreen, setSnowMotion, setWinter, snowMotionOn, winterOn } from './winter.js';
 import { POGL } from './flag.js';
 import {
-  copyCode, ensureAccount, forgetAccount, initPogl, loadShop, renderPassLine, renderPoglDouble, resumeAccount, waitAccount,
+  copyCode, ensureAccount, forgetAccount, initPogl, loadShop, markPass, renderPassLine, renderPoglDouble, resumeAccount, waitAccount,
 } from './pogl.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
 import { DOUBLE_DAILY_LIMIT, JEERS, itemBuyCost, NICKNAME_CHANGE_COST, scorePoints } from './points.js';
@@ -725,7 +725,15 @@ function renderGame(m) {
   const turn = $('turn-label');
   turn.replaceChildren();
   if (m.turn) {
-    turn.append(m.turn.avatar ? miniAvatar(m.turn.avatar, 30) : pennant(m.turn.cls), el('span', '', m.turn.me ? '내 차례' : `${m.turn.name} 차례`));
+    turn.append(m.turn.avatar ? miniAvatar(m.turn.avatar, 30) : pennant(m.turn.cls));
+    if (POGL && m.turn.pass && !m.turn.me) {
+      // 별은 이름 바로 뒤, '차례' 앞
+      const label = markPass(el('span', 'turn-name', m.turn.name), true);
+      label.append(el('span', 'turn-word', '차례'));
+      turn.append(label);
+    } else {
+      turn.append(el('span', '', m.turn.me ? '내 차례' : `${m.turn.name} 차례`));
+    }
   } else if (m.finished) {
     turn.append(el('span', '', '게임 끝'));
   }
@@ -1217,7 +1225,7 @@ function renderSheet(m, rolling = false) {
     } else {
       ph.append(pennant(c.cls));
     }
-    ph.append(el('span', 'nm', c.name), el('span', 'st', c.status || '\u00a0'));
+    ph.append(markPass(el('span', 'nm', c.name), c.pass), el('span', 'st', c.status || '\u00a0'));
     if (c.items) {
       // 아이템전: 남은 아이템을 작은 아이콘으로 (쓴 것은 흐리게)
       const row = el('span', 'it-mini');
@@ -1472,6 +1480,7 @@ function renderSolo() {
     teams: null,
     columns: [{
       name: currentUser()?.nickname ?? '나',
+      pass: !!currentUser()?.pass,
       cls: 'c0',
       avatar: currentUser()?.avatar,
       status: solo.online ? (best === null ? '' : `최고 ${best}`) : '오프라인',
@@ -1736,7 +1745,7 @@ async function loadRanking(period) {
     let who;
     if (e.nickname) {
       who = el('span', 'who');
-      who.append(miniAvatar(e.avatar), el('span', 'nick', e.nickname));
+      who.append(miniAvatar(e.avatar), markPass(el('span', 'nick', e.nickname), e.pass));
     } else {
       who = el('span', 'ini', e.initials);
     }
@@ -2146,6 +2155,7 @@ function onRoomState(view) {
       seat,
       team: p.team,
       name: p.name,
+      pass: !!p.pass,
       cls: playerCls(view, seat),
       avatar: p.avatar,
       status,
@@ -2173,7 +2183,7 @@ function onRoomState(view) {
   const m = {
     // 지금 차례인 사람이 몇 번째 턴인지. 칸 지우기를 쓴 만큼 더한다 (지운 칸은 비어 있으니).
     round: finished ? 12 : (turnSheet ? filledCount(turnSheet.scores) : 0) + erasesUsed(g, g.turn) + 1,
-    turn: finished ? null : { name: nameOf(g.turn), cls: playerCls(view, g.turn), me: myTurn, avatar: view.players[g.turn]?.avatar },
+    turn: finished ? null : { name: nameOf(g.turn), cls: playerCls(view, g.turn), me: myTurn, avatar: view.players[g.turn]?.avatar, pass: !!view.players[g.turn]?.pass },
     deadline: finished ? null : g.turnDeadline,
     turnMs: view.players[g.turn]?.connected === false ? 10_000 : 60_000,
     now: () => room.conn?.now() ?? Date.now(),
@@ -2317,7 +2327,7 @@ function renderLobby(view) {
     const row = el('div', 'seat');
     row.append(pennant(playerCls(view, seat)));
     if (p.avatar) row.append(miniAvatar(p.avatar));
-    row.append(el('span', 'name', p.name));
+    row.append(markPass(el('span', 'name', p.name), p.pass));
     if (seat === view.you) row.append(el('span', 'tag me', '나'));
     if (seat === view.host) row.append(el('span', 'tag', '방장'));
     if (!p.connected) row.append(el('span', 'tag', '연결 끊김'));
@@ -2382,7 +2392,7 @@ function watcherChip(w) {
   const chip = el('span', `watcher${w.me ? ' me' : ''}`);
   if (w.avatar) chip.append(miniAvatar(w.avatar, 22));
   else chip.append(el('span', 'watcher-eye', ''));
-  chip.append(el('span', 'nm', w.name));
+  chip.append(markPass(el('span', 'nm', w.name), w.pass));
   if (w.me) chip.append(el('span', 'tag me', '나'));
   return chip;
 }
@@ -2472,9 +2482,9 @@ function showResult(open) {
   const nameOf = (seat) => view.players[seat]?.name ?? '';
   const forfeit = view.game.endReason === 'forfeit';
 
-  const row = (rank, cls, name, note, total, first, avatar) => {
+  const row = (rank, cls, name, note, total, first, avatar, pass = false) => {
     const li = el('li', first ? 'first' : '');
-    const nm = el('span', 'nm', name);
+    const nm = markPass(el('span', 'nm', name), pass);
     if (note) nm.append(el('small', '', note));
     li.append(el('span', 'rk', `${rank}`), avatar ? miniAvatar(avatar) : pennant(cls), nm, el('span', 'sc', String(total)));
     list.append(li);
@@ -2490,6 +2500,16 @@ function showResult(open) {
     for (const t of teams) {
       const names = t.seats.map(nameOf).join(', ');
       row(t.rank, `t${t.team}`, TEAM_NAME[t.team], `${names}${t.left ? ' · 기권' : ''}`, t.total, t.rank === 1 && top.length === 1);
+      if (POGL && t.seats.some((seat) => view.players[seat]?.pass)) {
+        // 팀 줄은 이름이 둘: 이름마다 별을 붙인다
+        const small = list.lastChild.querySelector('small');
+        small.classList.add('pass-names');
+        small.replaceChildren(...t.seats.map((seat, i) => {
+          const one = markPass(el('span', 'pass-one', `${nameOf(seat)}${i < t.seats.length - 1 ? ',' : ''}`), view.players[seat]?.pass);
+          return one;
+        }));
+        if (t.left) small.append(el('span', 'pass-left', '· 기권'));
+      }
     }
   } else {
     const top = players.filter((p) => p.rank === 1);
@@ -2499,7 +2519,7 @@ function showResult(open) {
     sub.textContent = forfeit ? '상대가 나가서 끝났어요' : '';
     for (const p of players) {
       const note = [p.seat === me ? '나' : '', p.left ? '기권' : ''].filter(Boolean).join(' · ');
-      row(p.rank, playerCls(view, p.seat), nameOf(p.seat), note, p.total, p.rank === 1 && top.length === 1, view.players[p.seat]?.avatar);
+      row(p.rank, playerCls(view, p.seat), nameOf(p.seat), note, p.total, p.rank === 1 && top.length === 1, view.players[p.seat]?.avatar, view.players[p.seat]?.pass);
     }
   }
 
@@ -2786,7 +2806,7 @@ function renderHomeCard() {
   const art = el('span', 'home-card-av');
   art.innerHTML = renderAvatar(me.avatar, { size: 76, title: `${me.nickname}의 아바타` });
   const info = el('span', 'home-card-info');
-  info.append(el('strong', '', me.nickname), el('span', 'points-chip', `${me.points.toLocaleString()}P`));
+  info.append(markPass(el('strong', '', me.nickname), me.pass), el('span', 'points-chip', `${me.points.toLocaleString()}P`));
   card.append(art, info, el('span', 'home-card-go', '꾸미기'));
   box.append(card);
   const at = attendStatus();
@@ -2809,8 +2829,8 @@ function renderAccountBar() {
   if (me) {
     const av = el('span', 'av');
     av.innerHTML = renderAvatar(me.avatar, { size: 32, round: true });
-    b.append(av, el('span', 'nm', me.nickname), el('span', 'points-chip', `${me.points.toLocaleString()}P`));
-    b.setAttribute('aria-label', `내 아바타: ${me.nickname}, ${me.points}포인트`);
+    b.append(av, markPass(el('span', 'nm', me.nickname), me.pass), el('span', 'points-chip', `${me.points.toLocaleString()}P`));
+    b.setAttribute('aria-label', `내 아바타: ${me.nickname}${POGL && me.pass ? ', 2배 패스' : ''}, ${me.points}포인트`);
     b.addEventListener('click', showCloset);
   } else {
     b.classList.add('login');
@@ -3030,6 +3050,8 @@ function renderCloset() {
   $('closet-points').textContent = `${me.points.toLocaleString()}P`;
   $('closet-preview').innerHTML = renderAvatar(draft, { size: 168, title: `${me.nickname}의 아바타` });
   $('closet-nickname').textContent = me.nickname;
+  $('closet-nickname').classList.remove('has-pass');
+  markPass($('closet-nickname'), me.pass);
 
   const tabs = $('slot-tabs');
   tabs.replaceChildren();
