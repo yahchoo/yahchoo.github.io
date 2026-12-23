@@ -1,0 +1,53 @@
+name: Pogl build
+
+# Pogl(pogl.com)에 올릴 웹 빌드. PR에서는 만들어지는지만 확인하고,
+# main에서는 결과를 pogl-dist 브랜치에 커밋 하나로 덮어쓴다 (git으로 받아 Pogl에 올린다).
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', 'pogl/**', 'tool/**', '.github/workflows/pogl.yml']
+  pull_request:
+    paths: ['web/**', 'pogl/**', 'tool/**', '.github/workflows/pogl.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pogl-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Pogl folder
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 tool/make_pogl_build.py build/pogl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pogl-web-${{ github.run_number }}
+          path: build/pogl
+          retention-days: 30
+
+  pogl-dist:
+    name: Publish Pogl build branch
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pogl-web-${{ github.run_number }}
+          path: dist
+      - name: Push to pogl-dist
+        working-directory: dist
+        run: |
+          git init -q -b pogl-dist
+          git config user.name "github-actions[bot]"
+          git config user.email "41898+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Pogl build from ${GITHUB_SHA::7} (run ${{ github.run_number }})"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" pogl-dist

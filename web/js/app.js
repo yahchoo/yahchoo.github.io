@@ -23,7 +23,11 @@ import {
 } from './account.js';
 import { getVolume, setSound, setTapSound, setVolume, sfx, soundOn, tap, tapSoundOn } from './sfx.js';
 import { CATEGORY_MAX, loadStats, recordMatch, recordSolo } from './stats.js';
-import { onScreen as winterScreen, setWinter, winterOn } from './winter.js';
+import { onScreen as winterScreen, setSnowMotion, setWinter, snowMotionOn, winterOn } from './winter.js';
+import { POGL } from './flag.js';
+import {
+  copyCode, ensureAccount, forgetAccount, initPogl, loadShop, renderPassLine, renderPoglDouble, resumeAccount, waitAccount,
+} from './pogl.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
 import { DOUBLE_DAILY_LIMIT, JEERS, itemBuyCost, NICKNAME_CHANGE_COST, scorePoints } from './points.js';
 import { fillAds, prepareRewarded, rewardedAvailable, startNativeAds, watchRewarded } from './ads.js';
@@ -109,7 +113,8 @@ function pennant(cls) {
 let toastTimer = null;
 function toast(text) {
   // 게임 화면에서는 트레이 아래, 다른 화면에서는 화면 위쪽에 띄운다.
-  const inGame = !$('game').hidden;
+  // 포글은 결과창에서 구매 실패 같은 알림이 나오므로, 결과창이 열려 있으면 그 위에 띄운다.
+  const inGame = !$('game').hidden && !(POGL && !$('result').hidden);
   const box = inGame ? $('toast') : $('flash');
   $('toast').textContent = '';
   $('flash').hidden = true;
@@ -145,6 +150,7 @@ function nickname() {
 }
 
 function setUrlRoom(code) {
+  if (POGL) return; // 포글 주소의 room은 포글 방 번호이고, replaceState는 오류가 된다
   const url = new URL(location.href);
   if (code) url.searchParams.set('room', code);
   else url.searchParams.delete('room');
@@ -345,6 +351,33 @@ document.addEventListener('keydown', (ev) => {
     onHold(Number(ev.key) - 1);
   }
 });
+
+/* 포글: 키보드만으로도 시작하고 굴리고 칸을 고를 수 있게 (Enter, 화살표) */
+if (POGL) {
+  document.addEventListener('keydown', (ev) => {
+    if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.repeat || ev.target.closest?.('input, textarea')) return;
+    if (document.querySelector('.overlay:not([hidden])')) return;
+    const onControl = !!ev.target.closest?.('button, a');
+    if (ev.key === 'Enter' && !onControl && !$('home').hidden) {
+      ev.preventDefault();
+      document.querySelector('#home [data-go="solo"]').click();
+      return;
+    }
+    if ($('game').hidden) return;
+    if (ev.key === 'Enter' && !onControl) {
+      ev.preventDefault();
+      $('roll-btn').click();
+    } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      const cells = [...document.querySelectorAll('#sheet button.cell')];
+      if (!cells.length) return;
+      ev.preventDefault();
+      const at = cells.indexOf(document.activeElement);
+      const step = ev.key === 'ArrowDown' ? 1 : -1;
+      const next = at < 0 ? (step > 0 ? 0 : cells.length - 1) : (at + step + cells.length) % cells.length;
+      cells[next].focus();
+    }
+  });
+}
 
 function onRoll() {
   if (!ui.model?.canRoll || isRolling()) return;
@@ -555,7 +588,7 @@ function onBuy(id) {
   const it = GAME_ITEM[id];
   const me = currentUser();
   if (!me) {
-    toast('로그인하면 포인트로 아이템을 한 번 더 살 수 있어요');
+    toast(POGL ? '지금은 살 수 없어요. 잠시 후 다시 눌러 주세요' : '로그인하면 포인트로 아이템을 한 번 더 살 수 있어요');
     return;
   }
   const points = me.points ?? 0;
@@ -963,7 +996,10 @@ function renderCheerRow(cheers) {
     b.addEventListener('click', () => {
       if (b.classList.contains('cooling')) return;
       if (jeer && !currentUser()) {
-        openLogin();
+        if (POGL) {
+          ensureAccount();
+          toast('잠시 후 다시 눌러 주세요');
+        } else openLogin();
         return;
       }
       const msg = jeer ? { type: 'jeer', action, target: c.target } : { type: 'cheer', target: c.target };
@@ -976,7 +1012,7 @@ function renderCheerRow(cheers) {
 
   const note = el('p', 'act-note');
   if (!jeer) note.textContent = '응원은 무료예요';
-  else if (!me) note.textContent = '로그인하면 포인트로 야유할 수 있어요';
+  else if (!me) note.textContent = POGL ? '야유는 포인트를 써요' : '로그인하면 포인트로 야유할 수 있어요';
   else note.textContent = `한 번에 ${JEERS[action].cost}P · 내 포인트 ${me.points.toLocaleString()}P`;
   row.append(tabs, targets, note);
 }
@@ -1347,6 +1383,10 @@ async function startSolo({ fresh = false, items = false } = {}) {
   $('game-restart').hidden = false;
 
   const ticket = ++soloOpening;
+  if (POGL) {
+    await waitAccount();
+    if (ticket !== soloOpening || ui.kind !== 'solo') return;
+  }
   const { game, offlineReason } = await openSolo({ fresh, items });
   if (ticket !== soloOpening || ui.kind !== 'solo') return; // 그 사이 다른 화면으로 감
   solo = game;
@@ -1379,6 +1419,7 @@ async function soloAction(fn) {
   // 요청이 끝났는데도 기다리는 중이면(굴리기 요청이 실제로 가지 않은 경우 등) 지금 눈으로 멈춘다.
   if (rollAnim.pending) settleRolling();
   if (soloResult && solo.done) {
+    if (POGL && !currentUser() && solo.claimable) await waitAccount();
     if (solo.reward) updatePoints(solo.reward.balance);
     else if (currentUser() && solo.claimable) await claimFinishedSolo();
     showResult(true);
@@ -1516,6 +1557,19 @@ function renderDoubleOffer(box, kind, ref, base) {
   paint();
 }
 
+/** 포글 2배(pogl.js)가 결과창과 이어지는 곳 */
+const doubleHooks = {
+  toast,
+  applied(kind, r) {
+    // 결과창의 '보유 포인트'도 새 값으로
+    if (kind === 'solo' && solo?.reward) solo.reward.balance = r.balance;
+    haptic('medium', 40);
+  },
+  repaint() {
+    if (!$('result').hidden) showResult(false);
+  },
+};
+
 function renderSoloReward(box) {
   if (!solo?.online) return;
   const r = solo.reward;
@@ -1527,7 +1581,8 @@ function renderSoloReward(box) {
     if (r.all) parts.push(`전체 ${r.all.rank}위`);
     const best = r.all?.best;
     wrap.append(el('small', '', `${parts.join(', ')}${best && best > solo.total ? ` · 내 최고 기록 ${best}점` : ''} · 보유 ${r.balance.toLocaleString()}P`));
-    renderDoubleOffer(wrap, 'solo', solo.gameId, r.points);
+    if (POGL) renderPoglDouble(wrap, 'solo', solo.gameId, r.points, doubleHooks);
+    else renderDoubleOffer(wrap, 'solo', solo.gameId, r.points);
     const go = el('button', 'btn btn-secondary wide', '아바타 꾸미러 가기');
     go.type = 'button';
     go.addEventListener('click', () => {
@@ -1794,6 +1849,7 @@ function enterRoom(code, name) {
   ui.lastTurnKey = null;
   ui.lastItemKey = null;
   ui.resultShownFor = null;
+  if (POGL) ensureAccount(); // 계정이 늦게 와도 onAccountChange가 방에 알린다
   setUrlRoom(code);
   $('lobby-code').textContent = code;
   $('lobby-title').textContent = '대기실';
@@ -1884,6 +1940,20 @@ function inviteLink() {
 }
 
 $('copy-invite').addEventListener('click', async () => {
+  if (POGL) {
+    const ok = copyCode(room.code);
+    track('invite', { how: ok ? 'copy' : 'manual' });
+    if (ok) {
+      $('invite-label').textContent = '복사했어요';
+      clearTimeout(copyInvite.timer);
+      copyInvite.timer = setTimeout(() => {
+        $('invite-label').textContent = '코드 복사';
+      }, 2500);
+    } else {
+      $('lobby-note').textContent = '복사하지 못했어요. 위의 방 코드를 직접 적어서 알려 주세요';
+    }
+    return;
+  }
   const link = inviteLink();
   const mode = MODE_LABEL[room.view?.mode] ?? '';
   const rule = room.view?.items ? ' 아이템전' : '';
@@ -2287,7 +2357,7 @@ function renderLobby(view) {
   const missing = view.seats - view.players.length;
   const balanced = view.mode !== '2v2' || [0, 1].every((t) => view.players.filter((p) => p.team === t).length === 2);
   let note;
-  if (missing > 0) note = `${missing}명 더 들어오면 시작할 수 있어요. '친구 초대하기'로 초대해 주세요.`;
+  if (missing > 0) note = `${missing}명 더 들어오면 시작할 수 있어요. ${POGL ? '친구에게 방 코드를 알려 주세요.' : "'친구 초대하기'로 초대해 주세요."}`;
   else if (!balanced) note = '팀마다 두 명씩 맞춰 주세요';
   else if (isHost) note = '모두 모였어요. 시작해 볼까요?';
   else note = '모두 모였어요. 방장이 시작하면 게임이 시작돼요.';
@@ -2389,6 +2459,7 @@ function showResult(open) {
     });
     if (open) {
       openOverlay('result');
+      if (POGL) actions.querySelector('.btn-primary')?.focus();
       $('initials')?.focus();
     }
     return;
@@ -2452,7 +2523,8 @@ function showResult(open) {
     const myRank = teams ? teams.find((t) => t.seats.includes(me))?.rank : players.find((p) => p.seat === me)?.rank;
     const bonusName = myRank === 1 ? '승리 보너스' : view.mode === '1v1v1' && myRank === 2 ? '2등 보너스' : '참가 보너스';
     wrap.append(el('small', '', bonus > 0 ? `점수 ${myTotal}점 ${base}P · ${bonusName} ${bonus}P` : `점수 ${myTotal}점 ${base}P`));
-    renderDoubleOffer(wrap, 'match', view.game.rewardRef, Math.min(base, myReward));
+    if (POGL) renderPoglDouble(wrap, 'match', view.game.rewardRef, Math.min(base, myReward), doubleHooks);
+    else renderDoubleOffer(wrap, 'match', view.game.rewardRef, Math.min(base, myReward));
     extra.append(wrap);
     refreshMe();
   } else if (!view.spectator && view.game.rewards && !currentUser() && loginAvailable()) {
@@ -2472,7 +2544,10 @@ function showResult(open) {
     actionBtn('나가기', 'btn-secondary', leaveRoom);
     $('result-note').textContent = '방장이 다시 하기를 누르면 같은 방에서 한 판 더 해요';
   }
-  if (open) openOverlay('result');
+  if (open) {
+    openOverlay('result');
+    if (POGL) actions.querySelector('.btn:not(.btn-ghost)')?.focus();
+  }
 }
 
 /* ---------------------------------------------------------------- 판이 끝났을 때: 효과음, 내 기록, 출석 */
@@ -2657,6 +2732,7 @@ function openSettings() {
   $('set-tap').checked = tapSoundOn();
   $('set-haptic').checked = hapticOn();
   $('set-winter').checked = winterOn();
+  if (POGL) $('set-snow').checked = winterOn() && snowMotionOn();
   openOverlay('settings');
 }
 $('set-sound').addEventListener('change', (e) => {
@@ -2672,7 +2748,10 @@ $('set-tap').addEventListener('change', (e) => {
   setTapSound(e.target.checked);
   tap();
 });
-$('set-winter').addEventListener('change', (e) => setWinter(e.target.checked));
+$('set-winter').addEventListener('change', (e) => {
+  setWinter(e.target.checked);
+  if (POGL) $('set-snow').checked = e.target.checked && snowMotionOn();
+});
 $('set-haptic').addEventListener('change', (e) => {
   setHaptic(e.target.checked);
   if (e.target.checked) haptic('medium', 40);
@@ -2699,7 +2778,7 @@ function renderHomeCard() {
   const box = $('home-card');
   const me = currentUser();
   box.replaceChildren();
-  box.hidden = !me || !loginAvailable();
+  box.hidden = !me || (!POGL && !loginAvailable());
   if (box.hidden) return;
   const card = el('button', 'home-card');
   card.type = 'button';
@@ -2723,8 +2802,8 @@ function renderAccountBar() {
   gear.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3L5.5 5.5"/></svg>';
   gear.addEventListener('click', openSettings);
   bar.append(gear);
-  if (!loginAvailable()) return;
   const me = currentUser();
+  if (POGL ? !me : !loginAvailable()) return;
   const b = el('button', 'account-btn');
   b.type = 'button';
   if (me) {
@@ -2745,6 +2824,7 @@ let loginAfter = null;
 
 /** 로그인 창. 로그인하면(처음이면 닉네임을 정한 뒤) after()를 부른다. */
 function openLogin({ after = null } = {}) {
+  if (POGL) return; // 포글에는 로그인 화면이 없다
   loginAfter = after;
   $('login-error').textContent = '';
   const samples = [
@@ -2940,6 +3020,7 @@ function showCloset() {
   show('closet');
   renderCloset();
   refreshMe();
+  if (POGL) loadShop().then(renderCloset);
 }
 
 function renderCloset() {
@@ -2995,6 +3076,7 @@ function renderCloset() {
     grid.append(card);
   }
   renderClosetBar();
+  if (POGL) renderPassLine(toast, renderCloset);
 }
 
 /** 아래 막대: 고른 아이템 사기 또는 저장 */
@@ -3059,6 +3141,7 @@ $('delete-account').addEventListener('click', () => {
     async () => {
       try {
         await deleteAccount();
+        if (POGL) await forgetAccount();
         showHome();
         toast('계정을 삭제했어요');
       } catch (err) {
@@ -3095,9 +3178,19 @@ function boot() {
   paintHomeDice();
   renderAccountBar();
   renderHomeCard();
-  refreshMe();
+  if (POGL) {
+    initPogl();
+    $('set-snow').addEventListener('change', (e) => {
+      if (e.target.checked && !winterOn()) {
+        setWinter(true);
+        $('set-winter').checked = true;
+      }
+      setSnowMotion(e.target.checked);
+    });
+    resumeAccount();
+  } else refreshMe();
   const params = new URLSearchParams(location.search);
-  const linked = (params.get('room') ?? '').toUpperCase();
+  const linked = POGL ? '' : (params.get('room') ?? '').toUpperCase();
   const active = activeRoom();
   if (active && (!linked || linked === active)) {
     enterRoom(active, nickname());

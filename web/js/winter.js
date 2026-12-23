@@ -1,5 +1,28 @@
 // 겨울 테마: 12월~2월에는 저절로 켜지고, 설정에서 켜고 끌 수 있다.
+import { POGL } from './flag.js';
+
 const KEY = 'yacht.winter'; // 'on' | 'off' | 없음(자동)
+const MOTION_KEY = 'yacht.snowfall'; // 포글에서만: 'on'이면 눈이 내린다
+
+/** 눈이 움직이는지. 포글에서는 기본으로 끄고 설정에서 켠다. 웹·앱은 늘 true. */
+export function snowMotionOn() {
+  if (!POGL) return true;
+  try {
+    return localStorage.getItem(MOTION_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+export function setSnowMotion(on) {
+  try {
+    localStorage.setItem(MOTION_KEY, on ? 'on' : 'off');
+  } catch {
+    // 저장 못 하면 이번만
+  }
+  document.documentElement.classList.toggle('snow-still', !on);
+  setSnowfall(snowScreen);
+}
 
 export function winterSeason(date = new Date()) {
   const m = date.getMonth() + 1;
@@ -111,7 +134,7 @@ function stop() {
 
 /** 게임 화면일 때 눈을 내린다 (겨울 테마가 켜져 있고, 움직임 줄이기가 아닐 때만) */
 export function setSnowfall(active) {
-  wanted = !!active && winterOn() && !reduced.matches;
+  wanted = !!active && winterOn() && snowMotionOn() && !reduced.matches;
   if (wanted) start();
   else stop();
 }
@@ -137,3 +160,4 @@ export function onScreen(screen) {
 }
 
 applyWinter();
+if (!snowMotionOn()) document.documentElement.classList.add('snow-still');

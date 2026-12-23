@@ -1,6 +1,7 @@
 // 사용 기록에 붙이는 기기 정보: 기기 ID(이 기기에서 만든 무작위 값, 광고 ID와 무관) · 플랫폼 · 앱 버전.
 // 서버 요청 헤더(X-Client)와 같이 하기 WebSocket 주소(c=)로 보낸다.
 import { native } from './native.js';
+import { POGL } from './flag.js';
 
 const KEY = 'yacht.did';
 
@@ -24,7 +25,9 @@ try {
   device = device || makeId();
 }
 
-export const platform = native
+export const platform = POGL
+  ? 'pogl'
+  : native
   ? native.platform
   : /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform))
     ? 'mweb'

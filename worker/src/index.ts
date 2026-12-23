@@ -23,6 +23,7 @@ import { parseAvatar } from '../../web/js/avatar.js';
 import { ITEM_BUY_COST, scorePoints } from '../../web/js/points.js';
 import { withoutPrefix } from './routing';
 import { appStats } from './stats';
+import { isAllowedOrigin, rankingSource } from './origins';
 import { EVENT_RETENTION_MS, aggregateStatements, clientOf, countryOf, kstDay, receiveLog, takeEvents, track, writeEvents } from './events';
 
 export { YachtRoom };
@@ -47,21 +48,9 @@ export interface Env {
   STATS_KEY?: string;
 }
 
-function isAllowedOrigin(origin: string, env: Env): boolean {
-  const allowed = (env.ALLOWED_ORIGINS ?? '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return allowed.some(
-    (entry) =>
-      origin === entry ||
-      ((entry.endsWith('://localhost') || entry.endsWith('://127.0.0.1')) && origin.startsWith(`${entry}:`)),
-  );
-}
-
 function corsHeaders(request: Request, env: Env): Record<string, string> {
   const origin = request.headers.get('Origin');
-  if (!origin || !isAllowedOrigin(origin, env)) return {};
+  if (!origin || !isAllowedOrigin(origin, env.ALLOWED_ORIGINS)) return {};
   return {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -109,7 +98,7 @@ async function createRoom(request: Request, env: Env): Promise<Response> {
 /** 방 WebSocket 연결을 해당 방(Durable Object)으로 넘긴다. */
 function connectRoom(request: Request, env: Env, code: string, url: URL): Promise<Response> {
   const origin = request.headers.get('Origin');
-  if (origin && !isAllowedOrigin(origin, env)) throw new HttpError(403, '허용되지 않은 주소예요');
+  if (origin && !isAllowedOrigin(origin, env.ALLOWED_ORIGINS)) throw new HttpError(403, '허용되지 않은 주소예요');
   if (!isRoomCode(code)) throw new HttpError(400, '방 코드가 올바르지 않아요');
   if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') throw new HttpError(426, 'WebSocket 연결이 필요해요');
   const stub = roomStub(env, code);
@@ -243,10 +232,16 @@ async function userRank(env: Env, userId: string, since: number): Promise<{ best
   return { best: best.best, rank: await rankOf(env, best.best, since) };
 }
 
+/** 랭킹에 남기는 출처 (화면·API 응답에는 내보내지 않는다) */
+function sourceOf(request: Request) {
+  return rankingSource(request.headers.get('Origin'), clientOf(request).platform);
+}
+
 /**
  * 로그인한 계정의 판이 끝났을 때: 점수만큼 포인트를 주고 랭킹에 올린다. (몇 번 불려도 한 번만)
  */
 async function settleUserGame(
+  request: Request,
   env: Env,
   row: Pick<GameRow, 'id'>,
   userId: string,
@@ -259,9 +254,9 @@ async function settleUserGame(
   await env.DB.batch([
     env.DB.prepare('UPDATE solo_games SET ranked = 1 WHERE id = ? AND ranked = 0').bind(row.id),
     env.DB.prepare(
-      `INSERT INTO rankings (game_id, initials, score, played_at, created_at, user_id, items)
-       VALUES (?, '', ?, ?, ?, ?, ?) ON CONFLICT(game_id) DO NOTHING`,
-    ).bind(row.id, total, finishedAt, Date.now(), userId, items ? 1 : 0),
+      `INSERT INTO rankings (game_id, initials, score, played_at, created_at, user_id, items, source)
+       VALUES (?, '', ?, ?, ?, ?, ?, ?) ON CONFLICT(game_id) DO NOTHING`,
+    ).bind(row.id, total, finishedAt, Date.now(), userId, items ? 1 : 0, sourceOf(request)),
   ]);
   const now = Date.now();
   const me = await env.DB.prepare('SELECT points FROM users WHERE id = ?').bind(userId).first<{ points: number }>();
@@ -322,8 +317,8 @@ async function applySolo(
   version: number,
   change: (state: SoloState, body: Record<string, unknown>) => SoloState,
   body: Record<string, unknown>,
-  /** 판이 끝났을 때 solo_end를 남길 요청 */
-  request?: Request,
+  /** 판이 끝났을 때 solo_end와 랭킹 출처를 남길 요청 */
+  request: Request,
 ): Promise<Response | null> {
   const wasFinished = isFinished(state);
   let next: SoloState;
@@ -348,14 +343,14 @@ async function applySolo(
     .bind(nextRaw, now, finished ? 1 : 0, total, gameId, version, raw)
     .first<Pick<GameRow, 'finished_at' | 'ranked' | 'user_id' | 'version' | 'started_at'>>();
   if (!updated) return null;
-  if (finished && !wasFinished && request) {
+  if (finished && !wasFinished) {
     const bought = next.bought ? Object.values(next.bought).reduce((a, b) => a + (b ?? 0), 0) : 0;
     track(request, 'solo_end', { game: gameId, score: total, items: !!next.items, bought, ms: now - updated.started_at }, updated.user_id);
   }
   const stored = { state: nextRaw, version: updated.version };
 
   if (finished && updated.user_id) {
-    const reward = await settleUserGame(env, { id: gameId }, updated.user_id, total, updated.finished_at ?? now, !!next.items);
+    const reward = await settleUserGame(request, env, { id: gameId }, updated.user_id, total, updated.finished_at ?? now, !!next.items);
     return json({ ...soloView(gameId, next, { ...updated, ranked: 1 }, now, stored), reward });
   }
   return json(soloView(gameId, next, updated, now, stored));
@@ -375,7 +370,7 @@ async function claimSolo(request: Request, env: Env): Promise<Response> {
     if (!linked.meta.changes) throw new HttpError(409, '이미 다른 계정으로 받은 판이에요');
   }
   // 이니셜로 이미 등록한 판이면 랭킹은 그대로 두고 포인트만 준다.
-  const reward = await settleUserGame(env, row, user.id, row.total, row.finished_at, !!parseState(row.state).items);
+  const reward = await settleUserGame(request, env, row, user.id, row.total, row.finished_at, !!parseState(row.state).items);
   track(request, 'solo_claim', { game: row.id, score: row.total }, user.id);
   return json({ reward });
 }
@@ -445,11 +440,11 @@ async function submitRanking(request: Request, env: Env): Promise<Response> {
   const [marked, inserted] = await env.DB.batch([
     env.DB.prepare('UPDATE solo_games SET ranked = 1 WHERE id = ? AND ranked = 0 AND user_id IS NULL').bind(gameId),
     env.DB.prepare(
-      `INSERT INTO rankings (game_id, initials, score, played_at, created_at, items)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE changes() > 0
+      `INSERT INTO rankings (game_id, initials, score, played_at, created_at, items, source)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE changes() > 0
        ON CONFLICT(game_id) DO NOTHING
        RETURNING id, initials, score, played_at`,
-    ).bind(gameId, initials, row.total, row.finished_at, now, parseState(row.state).items ? 1 : 0),
+    ).bind(gameId, initials, row.total, row.finished_at, now, parseState(row.state).items ? 1 : 0, sourceOf(request)),
   ]);
   const entry = (inserted.results as RankingRow[])[0];
   if (!marked.meta.changes || !entry) throw new HttpError(409, '이미 랭킹에 등록한 게임이에요');

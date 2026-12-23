@@ -1318,3 +1318,167 @@ html { touch-action: manipulation; }
   .winter .home-hero::before, .winter .tray::before { animation: none; }
 }
 canvas.snowfall { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 15; pointer-events: none; }
+
+/* ---------- 포글(pogl.com) 빌드에서만 (html.pogl, js/pogl.js) ---------- */
+/* 광고 자리, 바깥으로 나가는 링크, 로그아웃은 없다 */
+.pogl .ad-slot, .pogl .home-foot, .pogl .login-note, .pogl #logout { display: none !important; }
+
+/* 2배 패스 */
+.pogl .btn-pass { display: grid; justify-items: center; gap: 2px; }
+.pass-head { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.poco { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.poco img { display: block; }
+.btn-pass small { font-weight: 500; font-size: 12px; color: #13234a; }
+.reward .btn-pass small { color: #13234a; }
+.pass-line {
+  display: grid; justify-items: center; gap: 2px; width: 100%; margin: 4px 0 8px; padding: 8px 12px;
+  border: 1px dashed var(--line); border-radius: var(--radius-s); background: var(--paper); color: var(--ink);
+  font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+}
+.pass-line small { font-weight: 400; color: var(--ink-soft); }
+
+/* 눈: 계속 내리는 눈은 설정에서 켰을 때만. 쌓인 눈은 그대로 */
+.pogl.snow-still.winter .home-hero::before, .pogl.snow-still.winter .tray::before { content: none; }
+
+/* 결과창이 낮은 화면에서도 끝까지 보이게 */
+.pogl #result .sheet-card { margin: auto 0; }
+
+/* 낮은 화면의 결과창: 점수와 버튼이 스크롤 없이 보이게 */
+@media (max-height: 700px) {
+  .pogl #result { padding: 8px; }
+  .pogl #result .sheet-card { padding: 14px 18px; }
+  .pogl #result h2 { font-size: 28px; }
+  .pogl #result .big-score { font-size: 54px; margin: 0; }
+  .pogl #result .result-sub { margin: 2px 0 8px; }
+  .pogl #result .result-actions { margin-top: 10px; }
+  .pogl #result .result-note { margin-top: 6px; }
+}
+/* 낮고 넓은 화면: 왼쪽 점수, 오른쪽 보상과 버튼 */
+@media (orientation: landscape) and (max-height: 560px) {
+  .pogl #result .sheet-card {
+    width: min(760px, 100%); display: grid; column-gap: 18px; align-content: start;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr auto auto;
+    grid-template-areas: "title extra" "sub extra" "rank extra" "hint actions" ". note";
+  }
+  .pogl #result h2 { grid-area: title; }
+  .pogl #result .result-sub { grid-area: sub; }
+  .pogl #result .standings { grid-area: rank; align-content: start; gap: 6px; }
+  .pogl #result .standings li { padding: 6px 12px; }
+  .pogl #result #result-extra { grid-area: extra; align-self: center; }
+  .pogl #result .result-hint { grid-area: hint; }
+  .pogl #result .result-actions { grid-area: actions; align-self: end; }
+  .pogl #result .result-note { grid-area: note; }
+}
+
+/* 홈: 시작 버튼을 먼저, 내 아바타 카드는 그 아래 */
+.pogl .home-inner { display: flex; flex-direction: column; }
+.pogl .home-inner .link { align-self: center; }
+.pogl .home-actions { order: -2; }
+.pogl .home-best { order: -1; margin: 10px 0 4px; }
+.pogl #home-card { order: 1; margin-top: 14px; }
+.pogl .home-lead { order: -3; margin-bottom: 16px; }
+
+@media (max-width: 899px) and (orientation: portrait) {
+  .pogl .home-hero { padding-top: max(56px, 9vh); padding-bottom: 36px; }
+  .pogl .logo { font-size: clamp(88px, 27vw, 140px); }
+  .pogl .home-dice { margin-top: 18px; }
+  .pogl .home-inner { padding-top: 16px; }
+
+  /* 게임: 주사위와 굴리기는 늘 보이고, 점수판만 스크롤 */
+  .pogl .game { height: 100dvh; min-height: 0; overflow: hidden; }
+  .pogl .game-body {
+    min-height: 0; padding: 8px; gap: 8px;
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
+  }
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+  /* 홈: 왼쪽 제목, 오른쪽 버튼 */
+  .pogl .home { flex-direction: row; align-items: stretch; }
+  .pogl .home-hero {
+    flex: 0 0 46%; display: flex; flex-direction: column; justify-content: center;
+    padding: 56px 16px 24px;
+  }
+  .pogl .logo { font-size: clamp(64px, 22vh, 112px); }
+  .pogl .home-dice { margin-top: 18px; }
+  .pogl .home-dice .die { --size: clamp(34px, 9vh, 50px); }
+  .pogl .home-inner { flex: 1; min-width: 0; padding: 12px 16px; justify-content: safe center; }
+  .pogl .home-lead { margin-bottom: 10px; font-size: 14px; }
+  .pogl .home-actions { gap: 8px; }
+  .pogl .home-actions .btn-big { min-height: 48px; padding: 8px 20px; }
+  .pogl .home-inner .link { padding: 4px 8px; }
+
+  /* 게임: 왼쪽 주사위·굴리기, 오른쪽 점수판 */
+  .pogl .game { height: 100dvh; min-height: 0; overflow: hidden; }
+  .pogl .game-bar { padding-top: 2px; padding-bottom: 2px; }
+  .pogl .game-bar .icon-btn { width: 36px; height: 36px; }
+  .pogl .game-body {
+    min-height: 0; padding: 6px 10px; gap: 10px; align-items: stretch;
+    grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+  }
+  .pogl .tray-area { position: relative; top: 0; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+  .pogl .tray { padding: 16px 10px 8px; }
+  .pogl .tray .die { --size: clamp(40px, 6.4vw, 54px); }
+  .pogl .tray-hint { margin-top: 26px; font-size: 13px; line-height: 1.35; min-height: 2.7em; }
+  .pogl .tray-hint.with-av .mini-av { width: 28px !important; height: 28px !important; }
+  .pogl .roll-row { margin-top: 8px; }
+  .pogl .btn-roll { min-height: 48px; }
+  .pogl .item-bar { margin-top: 8px; }
+  .pogl .item-btn { min-height: 46px; padding: 2px 4px; }
+  .pogl .toast { margin-top: 4px; font-size: 13px; }
+}
+
+/* 게임 점수판: 낮은 화면과 세로 화면에서 칸을 낮추고 점수판 안에서만 스크롤 */
+@media (max-width: 899px) and (orientation: portrait), (orientation: landscape) and (max-height: 560px) {
+  .pogl .sheet-area { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+  .pogl .sheet { overflow: visible; }
+  .pogl .sheet thead th { position: sticky; top: 0; z-index: 2; background: var(--paper); padding: 6px 4px 4px; }
+  .pogl .sheet th.now { box-shadow: inset 0 4px 0 var(--signal-yellow); }
+  .pogl .ph { gap: 1px; }
+  .pogl .ph .mini-av { width: 28px !important; height: 28px !important; }
+  .pogl .ph .st { line-height: 1.2; }
+  .pogl .sheet th.cat { padding: 3px 6px 3px 10px; font-size: 14px; }
+  .pogl .cat-hint { display: none; }
+  .pogl .cell { min-height: 28px; padding: 0 4px; font-size: 15px; }
+  .pogl .cell.preview .pv { font-size: 13px; line-height: 1.4; }
+  .pogl .sheet .sub .cell { min-height: 22px; font-size: 13px; }
+  .pogl .sheet .sub th.cat { font-size: 13px; padding-top: 1px; padding-bottom: 1px; }
+  .pogl .sheet .total th.cat { font-size: 16px; }
+  .pogl .sheet .total .cell { font-size: 19px; }
+}
+
+@media (max-width: 899px) and (orientation: portrait) {
+  .pogl .tray { padding: 20px 10px 8px; }
+  .pogl .tray-hint { margin-top: 28px; font-size: 13px; line-height: 1.35; min-height: 1.35em; }
+  .pogl .tray-hint.with-av .mini-av { width: 28px !important; height: 28px !important; }
+  .pogl .roll-row { margin-top: 8px; }
+  .pogl .btn-roll { min-height: 50px; }
+  .pogl .item-bar { margin-top: 8px; }
+  .pogl .item-btn { min-height: 46px; padding: 2px 4px; }
+  .pogl .toast { margin-top: 4px; font-size: 13px; }
+}
+
+/* 좁은 화면의 2:2: 팀 칸과 점수판 네 열이 옆으로 넘치지 않게 */
+.pogl .seats.teams { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.pogl .team-col { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.pogl .seats.teams .seat { flex-wrap: wrap; row-gap: 2px; }
+.pogl .seats.teams .seat .name { flex: 1 1 3.5em; }
+@media (max-width: 420px) {
+  .pogl .seats.teams .seat { gap: 6px; padding-left: 8px; padding-right: 8px; }
+  .pogl .seats.teams .seat .pen { display: none; }
+  .pogl .sheet thead th { padding-left: 1px; padding-right: 1px; }
+  .pogl .sheet th.cat { padding-left: 6px; padding-right: 2px; font-size: 13px; }
+  .pogl .sheet .cell { padding-left: 1px; padding-right: 1px; }
+  .pogl .ph .nm { max-width: 5.5em; }
+  .pogl .ph .it-mini { gap: 0; }
+  .pogl .ph .it-dot { width: 12px; height: 12px; }
+}
+
+/* 큰 화면: 점수판이 한 화면에 들어오게 */
+@media (min-width: 900px) and (min-height: 561px) {
+  .pogl .game-body { padding-top: 14px; padding-bottom: 14px; }
+  .pogl .cell { min-height: 36px; padding-top: 2px; padding-bottom: 2px; }
+  .pogl .sheet th.cat { padding-top: 2px; padding-bottom: 2px; }
+  .pogl .cat-hint { font-size: 11px; line-height: 1.3; }
+  .pogl .sheet .sub .cell { min-height: 28px; }
+}

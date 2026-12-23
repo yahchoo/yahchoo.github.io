@@ -111,3 +111,9 @@ describe('receiveLog', () => {
     expect(calls[0]).toHaveLength(51); // 이벤트 50 + 기기 1
   });
 });
+
+describe('Pogl 플랫폼', () => {
+  it('pogl을 플랫폼으로 받는다', () => {
+    expect(parseClientTag('device-123456|pogl|web').platform).toBe('pogl');
+  });
+});

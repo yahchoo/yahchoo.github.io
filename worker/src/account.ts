@@ -15,7 +15,8 @@ import {
   verifyAppleNotification,
 } from './apple';
 import { DEFAULT_AVATAR, ITEM_BY_ID, parseAvatar, validateAvatar } from '../../web/js/avatar.js';
-import { DOUBLE_DAILY_LIMIT } from '../../web/js/points.js';
+import { DOUBLE_DAILY_LIMIT, POGL_FREE_DOUBLE } from '../../web/js/points.js';
+import { POGL_AUTH_ORIGINS, isAllowedOrigin } from './origins';
 import { RoomError, cleanName } from './match';
 import { NICKNAME_CHANGE_COST } from '../../web/js/points.js';
 
@@ -140,7 +141,7 @@ async function doubleStatus(env: Env, userId: string, now = Date.now()) {
     .bind(userId, kstDayStart(now))
     .first<{ n: number }>();
   const used = row?.n ?? 0;
-  return { limit: DOUBLE_DAILY_LIMIT, left: Math.max(0, DOUBLE_DAILY_LIMIT - used) };
+  return { limit: DOUBLE_DAILY_LIMIT, left: Math.max(0, DOUBLE_DAILY_LIMIT - used), used };
 }
 
 /**
@@ -198,7 +199,7 @@ function defaultNickname(): string {
 
 /**
  * 로그인 계정(sub)으로 세션 발급. 처음이면 계정을 만든다. 이메일·이름은 저장하지 않는다.
- * sub: 구글은 숫자 그대로, Apple은 'apple:…', 로컬 개발용은 'dev:…' (users.google_sub 칸)
+ * sub: 구글은 숫자 그대로, Apple은 'apple:…', Pogl은 'pogl:…', 로컬 개발용은 'dev:…' (users.google_sub 칸)
  */
 async function issueSession(
   request: Request,
@@ -215,7 +216,7 @@ async function issueSession(
     .run();
   const user = await env.DB.prepare('SELECT * FROM users WHERE google_sub = ?').bind(sub).first<UserRow>();
   if (!user) throw new HttpError(500, '계정을 만들지 못했어요');
-  const provider = sub.startsWith('apple:') ? 'apple' : sub.startsWith('dev:') ? 'dev' : 'google';
+  const provider = sub.startsWith('apple:') ? 'apple' : sub.startsWith('pogl:') ? 'pogl' : sub.startsWith('dev:') ? 'dev' : 'google';
   track(request, 'login', { provider, isNew: created.meta.changes > 0 }, user.id);
 
   if (afterLogin) await afterLogin(user);
@@ -291,6 +292,19 @@ async function loginApple(request: Request, env: Env): Promise<Response> {
   });
 }
 
+/**
+ * Pogl 전용 자동 계정. body: { key } — 게임이 crypto로 만든 64자리 16진수.
+ * 같은 key면 같은 계정. key 원본은 저장하거나 기록하지 않고 해시만 sub로 쓴다.
+ * Pogl 주소와 내 컴퓨터에서 온 요청만 받는다.
+ */
+async function loginPogl(request: Request, env: Env): Promise<Response> {
+  const origin = request.headers.get('Origin');
+  if (!origin || !isAllowedOrigin(origin, POGL_AUTH_ORIGINS)) throw new HttpError(403, '허용되지 않은 주소예요');
+  const body = await readJson(request);
+  if (typeof body.key !== 'string' || !/^[0-9a-f]{64}$/.test(body.key)) throw new HttpError(400, '잘못된 요청이에요');
+  return issueSession(request, env, `pogl:${await hashToken(body.key)}`);
+}
+
 /** 계정과 관련 기록을 모두 지운다 (포인트, 아이템, 랭킹, 혼자 하기 기록, 로그인). */
 export async function deleteUserData(env: Env, userId: string): Promise<void> {
   await env.DB.batch([
@@ -362,7 +376,9 @@ const DOUBLE_WINDOW_MS = 2 * 60 * 60 * 1000;
 
 /**
  * 앱에서 보상형 광고를 끝까지 보면 그 판의 '점수로 받은 포인트'를 한 번 더 준다. (등수 보너스는 제외)
- * body: { kind: 'solo' | 'match', ref } — solo는 게임 id, match는 방 결과의 rewardRef.
+ * body: { kind: 'solo' | 'match', ref, pass? } — solo는 게임 id, match는 방 결과의 rewardRef.
+ * Pogl 계정은 광고가 없다: 2배 패스를 가졌으면(pass: true) 하루 DOUBLE_DAILY_LIMIT번, 아니면 POGL_FREE_DOUBLE번.
+ * 패스를 샀는지는 서버가 확인할 방법이 없어서, 어느 경우든 하루 DOUBLE_DAILY_LIMIT번을 넘지 않는 것만 보장한다.
  * 판마다 한 번만 (point_log의 (user, reason, ref)가 유일).
  */
 async function doublePoints(request: Request, env: Env): Promise<Response> {
@@ -377,6 +393,7 @@ async function doublePoints(request: Request, env: Env): Promise<Response> {
   if (!base || base.amount <= 0) throw new HttpError(404, '2배로 받을 포인트가 없어요');
   const now = Date.now();
   if (now - base.created_at > DOUBLE_WINDOW_MS) throw new HttpError(409, '2배 받기 시간이 지났어요');
+  const limit = user.google_sub.startsWith('pogl:') && body.pass !== true ? POGL_FREE_DOUBLE : DOUBLE_DAILY_LIMIT;
   // 하루 횟수 제한까지 한 트랜잭션 안에서 확인한다 (동시에 여러 번 눌러도 넘지 않게).
   const reason = `double-${kind}`;
   const [updated] = await env.DB.batch([
@@ -386,7 +403,7 @@ async function doublePoints(request: Request, env: Env): Promise<Response> {
           AND NOT EXISTS (SELECT 1 FROM point_log WHERE user_id = ?2 AND reason = ?3 AND ref = ?4)
           AND (SELECT COUNT(*) FROM point_log
                 WHERE user_id = ?2 AND reason IN ('double-solo', 'double-match') AND created_at >= ?6) < ?7`,
-    ).bind(base.amount, user.id, reason, ref, now, kstDayStart(now), DOUBLE_DAILY_LIMIT),
+    ).bind(base.amount, user.id, reason, ref, now, kstDayStart(now), limit),
     env.DB.prepare(
       `INSERT INTO point_log (user_id, amount, reason, ref, created_at)
        SELECT ?1, ?2, ?3, ?4, ?5 WHERE changes() > 0
@@ -396,6 +413,7 @@ async function doublePoints(request: Request, env: Env): Promise<Response> {
   if (updated.meta.changes === 0) {
     const dup = await env.DB.prepare('SELECT 1 FROM point_log WHERE user_id = ? AND reason = ? AND ref = ?').bind(user.id, reason, ref).first();
     if (dup) throw new HttpError(409, '이미 2배를 받았어요');
+    if (limit < DOUBLE_DAILY_LIMIT) throw new HttpError(429, '오늘 무료 2배는 다 받았어요. 자정에 다시 채워져요');
     throw new HttpError(429, `오늘 2배는 ${DOUBLE_DAILY_LIMIT}번 다 받았어요. 자정에 다시 채워져요`);
   }
   track(request, 'double_points', { kind, points: base.amount }, user.id);
@@ -514,6 +532,8 @@ export function accountRoute(key: string, request: Request, env: Env): Promise<R
   switch (key) {
     case 'POST /api/auth/google':
       return loginGoogle(request, env);
+    case 'POST /api/auth/pogl':
+      return loginPogl(request, env);
     case 'POST /api/auth/dev':
       return loginDev(request, env);
     case 'POST /api/auth/apple':
