@@ -154,11 +154,29 @@ const pass = { product: null, owned: false };
 /** 구매에 성공한 횟수. 조회 중에 산 경우 예전 조회 결과를 버린다. */
 let bought = 0;
 
+let testPromise = null;
+
+/** 만든 사람이거나 미리보기라 구매가 0포코 테스트인지. 알 수 없으면 undefined (리포트에서 테스트를 빼는 데만 쓴다) */
+function isTester() {
+  testPromise ??= (async () => {
+    if (window.pogl.env === 'preview') return true;
+    const who = await Promise.race([window.pogl.me(), sleep(3000)]);
+    return who ? !!who.creator : undefined;
+  })().catch(() => undefined);
+  return testPromise;
+}
+
+/** 2배 패스 기록. test: 테스트면 true, 이용자면 false, 모르면 null */
+async function trackPass(name, data) {
+  track(name, { ...data, test: (await isTester()) ?? null });
+}
+
 /** 서버의 값(이름 옆 별)이 다르면 맞춘다. 실패해도 게임에는 영향이 없다. */
-function syncPass(owned) {
+async function syncPass(owned) {
+  const test = await isTester();
   const me = currentUser();
-  if (!me || !!me.pass === owned) return;
-  savePass(owned).catch((err) => console.warn('패스 표시를 맞추지 못함', err));
+  if (!me || (!!me.pass === owned && (test === undefined || !!me.passTest === test))) return;
+  savePass(owned, test).catch((err) => console.warn('패스 표시를 맞추지 못함', err));
 }
 
 /** 패스를 팔고 있는지, 가지고 있는지. 셸 밖이거나 실패하면 구매 UI를 숨긴다. */
@@ -198,7 +216,7 @@ async function buyPass() {
     bought += 1;
     syncPass(true);
   }
-  track('pass_buy', { ok, error });
+  trackPass('pass_buy', { ok, error });
   return ok;
 }
 
@@ -225,7 +243,7 @@ function buyButton(cls, { where, toast, after }) {
     if (ok) after();
     else toast('구매하지 않았어요');
   });
-  track('pass_offer', { where });
+  trackPass('pass_offer', { where });
   return b;
 }
 
@@ -261,7 +279,7 @@ export function renderPoglDouble(box, kind, ref, base, hooks) {
     try {
       const r = await doublePoints(kind, ref, withPass);
       st.done = { points: r.points, withPass, used: r.double?.used ?? used + 1 };
-      track(withPass ? 'double_pass' : 'double_free', { kind });
+      trackPass(withPass ? 'double_pass' : 'double_free', { kind });
       hooks.applied(kind, r);
     } catch (err) {
       if (/이미 2배/.test(err.message ?? '')) st.done = { points: base, withPass, used };

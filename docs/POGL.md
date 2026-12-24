@@ -31,7 +31,8 @@
 
 - 상품: sku `double_pass`, 한 번 사면 계속 갖는 상품(permanent). **게시 전에 Pogl의 `products` 도구로 등록해야 한다.** 가격은 코드에 적지 않고 `pogl.shop.list()`의 `priceCoins`를 보여 준다. 목록이 비면 구매 UI는 나오지 않는다.
 - 서버는 결제 여부를 확인할 수 없다. 그래서 패스를 샀다고 보내 와도 하루 5번을 넘지 않는다.
-- 별 표시: 패스를 가진 사람의 이름 옆에 금색 별이 붙는다 (포글 빌드에서만). 게임이 상점 조회에 성공할 때마다 `POST /api/me/pass`(포글 계정만)로 `users.pogl_pass`를 맞춘다. 별 표시에만 쓰고 포인트 규칙에는 쓰지 않는다. 랭킹 API는 포글·localhost에서 온 요청에만 `pass`를 보낸다.
+- 별 표시: 패스를 가진 사람의 이름 옆에 금색 별이 붙는다 (포글 빌드에서만). 게임이 상점 조회에 성공할 때마다 `POST /api/me/pass`(포글 계정만)로 `users.pogl_pass`를 맞춘다. 별 표시와 리포트에만 쓰고 포인트 규칙에는 쓰지 않는다. 랭킹 API는 포글·localhost에서 온 요청에만 `pass`를 보낸다.
+- 리포트: 처음 산 때(`users.pogl_pass_at`)를 남기고 `pass_sale`을 한 번 기록한다. 그 뒤에 끝낸 판을 구매자의 플레이로 센다 (`worker/src/stats.ts`의 `passPlay`). 만든 사람과 스튜디오의 0포코 구매는 `pogl.me().creator`와 `pogl.env`로 가려 `pogl_pass_test = 1`로 두고 뺀다. 게임이 알려 준 값이라 실제 판매액은 포글 스튜디오에서 본다.
 - 사용 기록: `pass_offer`, `pass_buy`, `double_free`, `double_pass`.
 
 ## 서버

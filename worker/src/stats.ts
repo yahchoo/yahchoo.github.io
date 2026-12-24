@@ -35,6 +35,10 @@ const stayTime = (ms: number | null) => bucket(ms, [[10_000, 'lt10s'], [30_000, 
 const scoreBand = (s: number | null) => bucket(s, [[100, 'lt100'], [150, '100-149'], [200, '150-199'], [250, '200-249']], '250+');
 const filledBand = (n: number | null) => bucket(n, [[1, '0'], [4, '1-3'], [8, '4-7'], [12, '8-11']], '12');
 
+const gamesBand = (n: number | null) => bucket(n, [[1, '0'], [2, '1'], [5, '2-4'], [20, '5-19']], '20+');
+/** 포글 2배 기록이 테스트인지 (만든 사람·스튜디오). test 값이 없는 것은 전체 공개 전 기록이라 모두 테스트다 */
+const isTest = (d: Data) => d.test === undefined || d.test === true;
+
 /** 같이 하기 방식 + 아이템전 여부 ('2v2', '1v1+item' …) */
 const matchKind = (d: Data) => (str(d.mode) ? `${d.mode}${d.items ? '+item' : ''}` : null);
 const soloKind = (d: Data) => (d.items ? 'item' : 'basic');
@@ -99,12 +103,14 @@ export function mapEvent(name: string, d: Data): StatRow[] {
     case 'ad_reward':
       return [{ ev: 'ad_reward', k: d.watched ? 'watched' : 'skipped', mode: str(d.kind) }];
     case 'pass_offer':
-      return [{ ev: 'pass_offer', mode: str(d.where) }];
+      return [{ ev: 'pass_offer', mode: isTest(d) ? 'test' : str(d.where) }];
     case 'pass_buy':
-      return [{ ev: 'pass_buy', k: d.ok ? 'ok' : 'no' }];
+      return [{ ev: 'pass_buy', k: isTest(d) ? 'test' : d.ok ? 'ok' : 'no' }];
+    case 'pass_sale':
+      return [{ ev: 'pass_sale', k: gamesBand(num(d.games)) }];
     case 'double_free':
     case 'double_pass':
-      return [{ ev: name, mode: str(d.kind) }];
+      return [{ ev: name, mode: isTest(d) ? 'test' : str(d.kind) }];
     case 'attend':
       return [{ ev: 'attend', k: num(d.bonus) ? 'week' : 'day' }];
     case 'nickname':
@@ -181,11 +187,37 @@ export async function appStats(request: Request, env: Env, now = Date.now()): Pr
   }
 
   return json({
-    counts: [...counts.values()],
+    counts: [...counts.values(), ...(await passPlay(env, start))],
     devices: [...devMap.values()],
     from: kstDay(start),
     to: kstDay(now),
     retention: await retention(env, start, now),
+  });
+}
+
+/**
+ * 포글 회원이 끝낸 판을 2배 패스 구매자(k: pass)와 아닌 사람(k: none)으로 나눠 센다. 테스트 계정은 뺀다.
+ * pass_play = 끝낸 판 (mode: solo·match), pass_user = 그날 한 판이라도 끝낸 사람 수.
+ * 구매자의 판은 산 뒤에 끝낸 것만. 판은 점수 포인트 기록으로 세므로 10점이 안 되는 판은 빠진다.
+ */
+async function passPlay(env: Env, start: number) {
+  const { results } = await env.DB.prepare(
+    `SELECT date((p.created_at + ${KST}) / 1000, 'unixepoch') AS day,
+            CASE WHEN u.pogl_pass_at IS NOT NULL AND p.created_at >= u.pogl_pass_at THEN 'pass' ELSE 'none' END AS k,
+            SUM(p.reason = 'solo') AS solo, SUM(p.reason = 'match') AS match, COUNT(DISTINCT p.user_id) AS users
+       FROM users u JOIN point_log p ON p.user_id = u.id
+      WHERE u.google_sub LIKE 'pogl:%' AND u.pogl_pass_test = 0 AND p.reason IN ('solo', 'match') AND p.created_at >= ?
+      GROUP BY 1, 2`,
+  )
+    .bind(start)
+    .all<{ day: string; k: string; solo: number; match: number; users: number }>();
+  return results.flatMap((r) => {
+    const base = { day: r.day, plat: 'pogl', ver: 'web', game: null, k: r.k };
+    return [
+      { ...base, ev: 'pass_play', mode: 'solo', n: r.solo },
+      { ...base, ev: 'pass_play', mode: 'match', n: r.match },
+      { ...base, ev: 'pass_user', mode: null, n: r.users },
+    ].filter((c) => c.n > 0);
   });
 }
 
