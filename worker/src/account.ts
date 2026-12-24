@@ -29,6 +29,10 @@ export interface UserRow {
   avatar: string;
   /** 포글 2배 패스를 가졌다고 게임이 알려 온 값 (별 표시 전용) */
   pogl_pass: number;
+  /** 2배 패스를 처음 산 때 (테스트 구매는 제외, 리포트용) */
+  pogl_pass_at: number | null;
+  /** 만든 사람·스튜디오의 테스트 계정 (리포트에서 뺀다) */
+  pogl_pass_test: number;
   created_at: number;
   updated_at: number;
 }
@@ -69,7 +73,7 @@ export async function meView(env: Env, user: UserRow) {
     double: await doubleStatus(env, user.id),
     attend: await attendStatus(env, user.id),
     // 포글 계정에만 넣는다 (다른 계정의 응답 모양은 그대로)
-    ...(user.google_sub.startsWith('pogl:') ? { pass: !!user.pogl_pass } : {}),
+    ...(user.google_sub.startsWith('pogl:') ? { pass: !!user.pogl_pass, passTest: !!user.pogl_pass_test } : {}),
   };
 }
 
@@ -426,18 +430,30 @@ async function doublePoints(request: Request, env: Env): Promise<Response> {
 }
 
 /**
- * 포글 2배 패스 보유 여부 저장. body: { owned: boolean } — 포글 계정만.
+ * 포글 2배 패스 보유 여부 저장. body: { owned: boolean, test?: boolean } — 포글 계정만.
+ * test: 게임을 만든 사람이거나 스튜디오 (0포코 테스트 구매). 모르면 보내지 않고, 그때는 저장된 값을 그대로 둔다.
  * 결제를 서버가 확인할 방법이 없어 게임이 알려 주는 값을 그대로 믿는다.
- * 그래서 이 값은 이름 옆 별 표시에만 쓰고, 포인트 규칙(2배 횟수 등)에는 쓰지 않는다.
+ * 그래서 이 값은 이름 옆 별 표시와 리포트에만 쓰고, 포인트 규칙(2배 횟수 등)에는 쓰지 않는다.
  */
 async function setPass(request: Request, env: Env): Promise<Response> {
   const user = await requireUser(request, env);
   if (!user.google_sub.startsWith('pogl:')) throw new HttpError(403, '포글 계정만 쓸 수 있어요');
   const body = await readJson(request);
   if (typeof body.owned !== 'boolean') throw new HttpError(400, '잘못된 요청이에요');
-  await env.DB.prepare('UPDATE users SET pogl_pass = ?1, updated_at = ?3 WHERE id = ?2 AND pogl_pass != ?1')
-    .bind(body.owned ? 1 : 0, user.id, Date.now())
-    .run();
+  if (body.test !== undefined && typeof body.test !== 'boolean') throw new HttpError(400, '잘못된 요청이에요');
+  const now = Date.now();
+  const [, first] = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE users SET pogl_pass = ?1, pogl_pass_test = COALESCE(?4, pogl_pass_test), updated_at = ?3
+        WHERE id = ?2 AND (pogl_pass != ?1 OR pogl_pass_test != COALESCE(?4, pogl_pass_test))`,
+    ).bind(body.owned ? 1 : 0, user.id, now, body.test === undefined ? null : body.test ? 1 : 0),
+    // 계정마다 처음 한 번만 구매로 센다 (다른 기기에서 열거나 껐다 켜도 늘지 않게)
+    env.DB.prepare('UPDATE users SET pogl_pass_at = ?1 WHERE id = ?2 AND pogl_pass = 1 AND pogl_pass_test = 0 AND pogl_pass_at IS NULL').bind(now, user.id),
+  ]);
+  if (first.meta.changes > 0) {
+    const played = await env.DB.prepare("SELECT COUNT(*) AS n FROM point_log WHERE user_id = ? AND reason IN ('solo', 'match')").bind(user.id).first<{ n: number }>();
+    track(request, 'pass_sale', { games: played?.n ?? 0 }, user.id);
+  }
   return json({ pass: body.owned });
 }
 

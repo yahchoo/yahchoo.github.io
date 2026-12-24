@@ -241,9 +241,9 @@ export async function doublePoints(kind, ref, pass = undefined) {
 }
 
 /** 포글: 2배 패스 보유 여부를 서버에 맞춘다 (이름 옆 별 표시용). 바뀌면 화면도 다시 그려진다. */
-export async function savePass(owned) {
-  await api('/api/me/pass', { owned });
-  if (me) setMe({ ...me, pass: owned });
+export async function savePass(owned, test) {
+  await api('/api/me/pass', { owned, test });
+  if (me) setMe({ ...me, pass: owned, passTest: test ?? me.passTest });
 }
 
 /**

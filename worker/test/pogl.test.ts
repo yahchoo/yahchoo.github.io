@@ -271,3 +271,40 @@ describe('2배 패스 별 표시', () => {
     expect(viewFor(s, 'b', 3).players[0]).not.toHaveProperty('pass');
   });
 });
+
+describe('2배 패스 리포트', () => {
+  const setPass = (token: string, body: unknown) => call('/api/me/pass', { token, body, client: 'device-12345|pogl|web' });
+  const stats = async () => {
+    env.STATS_KEY = 'stats-key';
+    return (await call('/api/stats?days=2', { token: 'stats-key' })).data.counts as { ev: string; mode: string | null; k: string | null; n: number }[];
+  };
+  const sum = (rows: Awaited<ReturnType<typeof stats>>, ev: string, k?: string, mode?: string) =>
+    rows.reduce((a, c) => a + (c.ev === ev && (k === undefined || c.k === k) && (mode === undefined || c.mode === mode) ? c.n : 0), 0);
+
+  it('구매는 계정마다 한 번, 구매 뒤의 판만 구매자의 플레이로, 테스트 계정은 뺀다', async () => {
+    const before = await stats();
+    const [buyer, tester, other] = [await login('c1'.repeat(32)), await login('c2'.repeat(32)), await login('c3'.repeat(32))];
+    // 만든 사람: 판도 구매도 세지 않는다
+    expect((await setPass(tester, { owned: true, test: true })).status).toBe(200);
+    expect((await call('/api/me', { token: tester })).data.me).toMatchObject({ pass: true, passTest: true });
+    await finishedGame(tester, 'r-t1');
+    // 산 사람: 사기 전 1판, 산 뒤 2판
+    await finishedGame(buyer, 'r-b1');
+    await new Promise((r) => setTimeout(r, 5));
+    await setPass(buyer, { owned: true, test: false });
+    await setPass(buyer, { owned: false, test: false });
+    await setPass(buyer, { owned: true });
+    await finishedGame(buyer, 'r-b2');
+    await finishedGame(buyer, 'r-b3');
+    await finishedGame(other, 'r-o1');
+    const after = await stats();
+    const diff = (ev: string, k?: string, mode?: string) => sum(after, ev, k, mode) - sum(before, ev, k, mode);
+    expect(diff('pass_sale')).toBe(1);
+    expect(diff('pass_sale', '1')).toBe(1);
+    expect(diff('pass_play', 'pass', 'solo')).toBe(2);
+    expect(diff('pass_user', 'pass')).toBe(1);
+    expect(diff('pass_play', 'none')).toBe(2);
+    expect(diff('pass_user', 'none')).toBe(2);
+    expect((await setPass(buyer, { owned: true, test: 'x' })).status).toBe(400);
+  });
+});

@@ -30,10 +30,18 @@ describe('mapEvent (리포트 칸으로 바꾸기)', () => {
 
 describe('Pogl 기록', () => {
   it('2배 패스 이벤트', () => {
-    expect(mapEvent('pass_offer', { where: 'result' })).toEqual([{ ev: 'pass_offer', mode: 'result' }]);
-    expect(mapEvent('pass_buy', { ok: true })).toEqual([{ ev: 'pass_buy', k: 'ok' }]);
-    expect(mapEvent('pass_buy', { ok: false })).toEqual([{ ev: 'pass_buy', k: 'no' }]);
-    expect(mapEvent('double_free', { kind: 'solo' })).toEqual([{ ev: 'double_free', mode: 'solo' }]);
-    expect(mapEvent('double_pass', { kind: 'match' })).toEqual([{ ev: 'double_pass', mode: 'match' }]);
+    expect(mapEvent('pass_offer', { where: 'result', test: false })).toEqual([{ ev: 'pass_offer', mode: 'result' }]);
+    expect(mapEvent('pass_buy', { ok: true, test: false })).toEqual([{ ev: 'pass_buy', k: 'ok' }]);
+    expect(mapEvent('pass_buy', { ok: true, test: null })).toEqual([{ ev: 'pass_buy', k: 'ok' }]);
+    expect(mapEvent('pass_buy', { ok: false, test: false })).toEqual([{ ev: 'pass_buy', k: 'no' }]);
+    expect(mapEvent('double_free', { kind: 'solo', test: false })).toEqual([{ ev: 'double_free', mode: 'solo' }]);
+    expect(mapEvent('double_pass', { kind: 'match', test: false })).toEqual([{ ev: 'double_pass', mode: 'match' }]);
+    expect(mapEvent('pass_sale', { games: 3 })).toEqual([{ ev: 'pass_sale', k: '2-4' }]);
+  });
+  it('만든 사람의 테스트와 전체 공개 전 기록은 test로 나눈다', () => {
+    expect(mapEvent('pass_buy', { ok: true, test: true })).toEqual([{ ev: 'pass_buy', k: 'test' }]);
+    expect(mapEvent('pass_buy', { ok: true })).toEqual([{ ev: 'pass_buy', k: 'test' }]);
+    expect(mapEvent('pass_offer', { where: 'result' })).toEqual([{ ev: 'pass_offer', mode: 'test' }]);
+    expect(mapEvent('double_pass', { kind: 'solo', test: true })).toEqual([{ ev: 'double_pass', mode: 'test' }]);
   });
 });
