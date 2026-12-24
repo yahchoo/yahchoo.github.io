@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="ko" data-pogl-room="auto" class="pogl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>오늘도 야추</title>
+  <meta name="apple-mobile-web-app-title" content="오늘도 야추">
+  <meta name="application-name" content="오늘도 야추">
+  <meta name="description" content="오늘도 한 판, 주사위 5개로 족보를 맞추는 야추. 혼자 하거나 친구와 1:1, 1:1:1, 2:2로 겨뤄요.">
+  <meta name="theme-color" content="#1b2f5b">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://api.ohsangplay.com" crossorigin>
+  <link rel="stylesheet" href="fonts/fonts.css">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <!-- 홈 -->
+  <main id="home" class="screen home" hidden>
+    <div class="home-hero">
+      <div class="account-bar" id="account-bar"></div>
+      <h1 class="logo"><span class="logo-pre">오늘도</span>야추</h1>
+      <div class="home-dice" id="home-dice" aria-hidden="true"></div>
+    </div>
+    <div class="home-inner">
+      <p class="home-lead">주사위 5개, 한 차례에 세 번까지. 12칸을 채워 가장 높은 점수를 노려요.</p>
+      <div id="home-card" hidden></div>
+      <div class="home-actions">
+        <button class="btn btn-primary btn-big" data-go="solo">혼자 하기</button>
+        <button class="btn btn-secondary btn-big" data-go="online">같이 하기</button>
+        <div class="home-sub">
+          <button class="btn btn-ghost" data-go="ranking">
+            <i class="pen c2" aria-hidden="true"></i>랭킹 보기
+          </button>
+          <button class="btn btn-ghost" data-go="stats">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-6"/></svg>내 기록
+          </button>
+        </div>
+      </div>
+      <p class="home-best" id="home-best"></p>
+      <button class="link" id="solo-new" hidden>혼자 하기 처음부터 새로 하기</button>
+      <button class="link" data-open="rules">규칙 보기</button>
+    </div>
+  </main>
+
+  <!-- 같이 하기: 방 만들기 / 들어가기 -->
+  <main id="online" class="screen panel-screen" hidden>
+    <header class="topbar">
+      <button class="icon-btn" data-go="home" aria-label="처음으로">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h2>같이 하기</h2>
+    </header>
+    <div class="panel">
+      <label class="field">
+        <span>닉네임</span>
+        <input id="nick" maxlength="8" autocomplete="nickname" placeholder="8글자까지">
+      </label>
+
+      <section class="block">
+        <h3>방 만들기</h3>
+        <p class="pick-label">인원</p>
+        <div class="modes" role="radiogroup" aria-label="게임 방식">
+          <button class="mode" role="radio" data-mode="1v1" aria-checked="true">
+            <span class="mode-flags"><i class="pen c0"></i><i class="pen c1"></i></span>
+            <b>1 : 1</b><small>두 명</small>
+          </button>
+          <button class="mode" role="radio" data-mode="1v1v1" aria-checked="false">
+            <span class="mode-flags"><i class="pen c0"></i><i class="pen c1"></i><i class="pen c2"></i></span>
+            <b>1 : 1 : 1</b><small>세 명</small>
+          </button>
+          <button class="mode" role="radio" data-mode="2v2" aria-checked="false">
+            <span class="mode-flags"><i class="pen t0"></i><i class="pen t0"></i><i class="pen t1"></i><i class="pen t1"></i></span>
+            <b>2 : 2</b><small>네 명, 팀전</small>
+          </button>
+        </div>
+        <p class="pick-label">규칙</p>
+        <div class="rules-pick" role="radiogroup" aria-label="규칙">
+          <button class="rule-opt" role="radio" data-items="0" aria-checked="true">
+            <b>기본전</b><small>원래 야추 규칙</small>
+          </button>
+          <button class="rule-opt" role="radio" data-items="1" aria-checked="false">
+            <span class="rule-icons" data-item-icons></span>
+            <b>아이템전</b><small>아이템 4개로 역전을 노려요</small>
+          </button>
+        </div>
+        <button class="btn btn-primary wide" id="create-room">방 만들기</button>
+      </section>
+
+      <section class="block">
+        <h3>코드로 들어가기</h3>
+        <div class="join-row">
+          <input id="room-code" class="code-input" maxlength="4" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ABCD" aria-label="방 코드 4글자">
+          <button class="btn btn-secondary" id="join-room">들어가기</button>
+        </div>
+      </section>
+      <p class="form-error" id="online-error" role="alert"></p>
+    </div>
+  </main>
+
+  <!-- 내 아바타 (꾸미기·상점) -->
+  <main id="closet" class="screen panel-screen" hidden>
+    <header class="topbar">
+      <button class="icon-btn" data-go="home" aria-label="처음으로">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h2>내 아바타</h2>
+      <span class="points-chip" id="closet-points"></span>
+    </header>
+    <div class="panel closet">
+      <div class="closet-stage">
+        <div class="closet-preview" id="closet-preview"></div>
+        <div class="closet-name">
+          <strong id="closet-nickname"></strong>
+          <button class="link" id="closet-rename">닉네임 바꾸기</button>
+        </div>
+      </div>
+      <div class="tabs slot-tabs" role="tablist" aria-label="꾸밀 부분" id="slot-tabs"></div>
+      <div class="item-grid" id="item-grid" role="list"></div>
+      <p class="closet-help">게임을 끝내면 포인트를 받아요. 같이 하기에서 이기면 보너스를 더 받아요.</p>
+      <button class="link closet-logout" id="logout">로그아웃</button>
+      <button class="link closet-delete" id="delete-account">계정 삭제</button>
+    </div>
+    <div class="closet-bar" id="closet-bar" hidden>
+      <p id="closet-bar-text"></p>
+      <div class="closet-bar-actions">
+        <button class="btn btn-ghost" id="closet-reset">되돌리기</button>
+        <button class="btn btn-primary" id="closet-action"></button>
+      </div>
+    </div>
+  </main>
+
+  <!-- 랭킹 -->
+  <main id="ranking" class="screen panel-screen" hidden>
+    <header class="topbar">
+      <button class="icon-btn" data-go="home" aria-label="처음으로">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h2>혼자 하기 랭킹</h2>
+    </header>
+    <div class="panel">
+      <div class="tabs" role="tablist" aria-label="랭킹 기간">
+        <button role="tab" id="tab-week" data-period="week" aria-selected="true">이번 주</button>
+        <button role="tab" id="tab-all" data-period="all" aria-selected="false">전체</button>
+      </div>
+      <p class="rank-range" id="rank-range"></p>
+      <ol class="rank-list" id="rank-list" aria-live="polite"></ol>
+      <div class="rank-empty" id="rank-empty" hidden></div>
+      <button class="btn btn-primary wide" data-go="solo">혼자 하기</button>
+    </div>
+  </main>
+
+  <!-- 내 기록 -->
+  <main id="stats" class="screen panel-screen" hidden>
+    <header class="topbar">
+      <button class="icon-btn" data-go="home" aria-label="처음으로">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h2>내 기록</h2>
+    </header>
+    <div class="panel" id="stats-body"></div>
+  </main>
+
+  <!-- 대기실 -->
+  <main id="lobby" class="screen panel-screen" hidden>
+    <header class="topbar">
+      <button class="icon-btn" id="lobby-leave" aria-label="방 나가기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h2 id="lobby-title">대기실</h2>
+    </header>
+    <div class="panel">
+      <div class="room-code-box">
+        <span>방 코드</span>
+        <strong id="lobby-code">----</strong>
+        <button class="btn btn-ghost" id="copy-invite">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>
+          <span id="invite-label">친구 초대하기</span>
+        </button>
+      </div>
+      <div class="lobby-rule" id="lobby-rule" hidden></div>
+      <div id="lobby-seats" class="seats"></div>
+      <div class="watch-list" id="lobby-watchers" hidden></div>
+      <p class="lobby-note" id="lobby-note"></p>
+      <button class="btn btn-primary wide" id="start-game" hidden>게임 시작</button>
+      <button class="btn btn-primary wide" id="sit-down" hidden>빈 자리에 앉기</button>
+      <button class="btn btn-ghost wide" id="go-watch" hidden>관전으로 빠지기</button>
+    </div>
+  </main>
+
+  <!-- 게임 (혼자 하기, 같이 하기 공용) -->
+  <main id="game" class="screen game" hidden>
+    <header class="game-bar">
+      <button class="icon-btn" id="game-exit" aria-label="나가기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+      <div class="round"><span id="round-now">1</span><small id="round-of">/ 12</small></div>
+      <div class="turn" id="turn-label" aria-live="polite"></div>
+      <div class="timer" id="timer" hidden><i id="timer-fill"></i><span id="timer-text"></span></div>
+      <button class="icon-btn" id="game-restart" aria-label="새 게임" title="새 게임" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg>
+      </button>
+    </header>
+
+    <div class="game-body">
+      <section class="tray-area">
+        <div class="tray" id="tray">
+          <div class="dice" id="dice"></div>
+          <p class="tray-hint" id="tray-hint"></p>
+        </div>
+        <div class="roll-row">
+          <button class="btn btn-roll" id="roll-btn">
+            <span id="roll-label">굴리기</span>
+            <span class="roll-pips" id="roll-pips" aria-hidden="true"><i></i><i></i><i></i></span>
+          </button>
+          <div class="cheer-row" id="cheer-row" hidden></div>
+        </div>
+        <div class="item-bar" id="item-bar" role="group" aria-label="아이템" hidden></div>
+        <p class="toast" id="toast" role="status" aria-live="polite"></p>
+        <!-- PC: 주사위 아래 빈 공간 (굴리기 버튼과 충분히 띄운다) -->
+      </section>
+
+      <section class="sheet-area">
+        <table class="sheet" id="sheet"></table>
+      </section>
+      <!-- 휴대폰: 점수판을 끝까지 내렸을 때만 보인다 -->
+    </div>
+  </main>
+
+  <!-- 결과 -->
+  <div class="overlay" id="result" hidden>
+    <div class="sheet-card result-card" role="dialog" aria-modal="true" aria-labelledby="result-title">
+      <h2 id="result-title"></h2>
+      <div class="result-sub" id="result-sub"></div>
+      <div id="result-extra"></div>
+      <ol class="standings" id="standings"></ol>
+      <p class="result-hint" id="result-hint" role="status" aria-live="polite"></p>
+      <div class="result-actions" id="result-actions"></div>
+      <p class="result-note" id="result-note"></p>
+    </div>
+  </div>
+
+  <!-- 규칙 -->
+  <div class="overlay" id="rules" hidden>
+    <div class="sheet-card rules-card" role="dialog" aria-modal="true" aria-labelledby="rules-title">
+      <h2 id="rules-title">규칙</h2>
+      <p>한 차례에 주사위를 세 번까지 굴릴 수 있어요. 굴린 뒤 남기고 싶은 주사위를 눌러 고정하면 나머지만 다시 굴려요.</p>
+      <p>차례가 끝날 때 빈 칸 하나에 점수를 적어요. 조건이 맞지 않는 칸에 적으면 0점이고, 한 번 적은 칸은 바꿀 수 없어요. 12칸을 모두 채우면 끝나요.</p>
+      <table class="rules-table" id="rules-table"></table>
+      <p>에이스부터 식스까지 합이 63점 이상이면 보너스 35점을 더 받아요. 각 눈을 3개씩 모으면 딱 63점이에요.</p>
+      <h3>같이 하기</h3>
+      <p>한 차례는 60초예요. 시간이 지나면 점수가 가장 높은 빈 칸에 대신 적어요. 연결이 끊긴 사람의 차례는 10초 뒤 대신 진행해요.</p>
+      <p>2:2는 각자 자기 점수판을 채우고 같은 팀 두 사람의 총점을 더해 겨뤄요. 게임 중에 나가면 기권이에요.</p>
+      <h3>아이템전</h3>
+      <p>혼자 하기를 시작할 때나 같이 하기 방을 만들 때 아이템전을 고르면, 아이템을 종류별로 하나씩 받아요. 내 차례에 한 번씩 쓸 수 있고, 다 쓴 아이템은 로그인하면 한 판에 한 번 더 살 수 있어요 (50포인트, 공격은 100포인트). 상대를 공격하는 '상대 칸 지우기'는 같이 하기에서만 있어요. 혼자 하기 아이템전 기록은 같은 랭킹에 아이템 표시와 함께 올라가요.</p>
+      <ul class="item-rules" id="item-rules"></ul>
+      <button class="btn btn-primary wide" data-close>확인</button>
+    </div>
+  </div>
+
+  <!-- 로그인 -->
+  <div class="overlay" id="login" hidden>
+    <div class="sheet-card login-card" role="dialog" aria-modal="true" aria-labelledby="login-title">
+      <div class="login-avatars" aria-hidden="true" id="login-avatars"></div>
+      <h2 id="login-title">로그인하고 아바타 꾸미기</h2>
+      <p class="login-lead" id="login-lead">게임을 끝낼 때마다 포인트를 받아요. 포인트로 동물 캐릭터를 꾸미고, 랭킹에는 닉네임과 아바타로 올라가요.</p>
+      <button class="btn apple-btn wide" id="apple-login" type="button" hidden>
+        <svg viewBox="0 0 17 20" aria-hidden="true"><path fill="currentColor" d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9C3.6 4.8 1.9 5.9 1 7.5c-1.9 3.3-.5 8.1 1.3 10.8.9 1.3 2 2.7 3.4 2.7 1.4-.1 1.9-.9 3.5-.9s2.1.9 3.5.9c1.5 0 2.4-1.3 3.3-2.6 1-1.5 1.5-3 1.5-3-.1 0-2.9-1.1-2.9-4.3zM11.5 2.9c.7-.9 1.2-2.1 1.1-3.3-1 0-2.3.7-3 1.6-.7.8-1.3 2-1.1 3.2 1.1.1 2.3-.6 3-1.5z"/></svg>
+        <span>Apple로 로그인</span>
+      </button>
+      <button class="btn google-native-btn wide" id="google-native-login" type="button" hidden>
+        <svg viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.72A5.4 5.4 0 0 1 3.68 9c0-.6.1-1.18.29-1.72V4.95H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.05l3.01-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.59C13.46.89 11.43 0 9 0A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg>
+        <span>Google로 로그인</span>
+      </button>
+      <div class="google-btn" id="google-btn"></div>
+      <button class="btn btn-secondary wide" id="dev-login" hidden>개발용 로그인 (localhost)</button>
+      <p class="form-error" id="login-error" role="alert"></p>
+      <button class="btn btn-ghost wide" data-close>나중에 할게요</button>
+    </div>
+  </div>
+
+  <!-- 닉네임 정하기 -->
+  <div class="overlay" id="nickname" hidden>
+    <form class="sheet-card nickname-card" role="dialog" aria-modal="true" aria-labelledby="nickname-title" id="nickname-form" novalidate>
+      <div class="nickname-avatar" id="nickname-avatar" aria-hidden="true"></div>
+      <h2 id="nickname-title">닉네임을 정해 주세요</h2>
+      <p class="login-lead" id="nickname-lead">랭킹과 같이 하기에서 이 이름으로 보여요. 8글자까지, 나중에 바꿀 수 있어요.</p>
+      <div class="pick-char" id="pick-char" role="radiogroup" aria-label="캐릭터" hidden></div>
+      <input id="nickname-input" maxlength="8" autocomplete="nickname" aria-label="닉네임">
+      <p class="form-error" id="nickname-error" role="alert"></p>
+      <button class="btn btn-primary wide" type="submit" id="nickname-save">이 닉네임 쓰기</button>
+    </form>
+  </div>
+
+  <!-- 혼자 하기: 기본전 / 아이템전 고르기 -->
+  <div class="overlay" id="solo-pick" hidden>
+    <div class="sheet-card solo-pick-card" role="dialog" aria-modal="true" aria-labelledby="solo-pick-title">
+      <h2 id="solo-pick-title">혼자 하기</h2>
+      <div class="rules-pick">
+        <button class="rule-opt solo-opt" data-solo-items="0">
+          <b>기본전</b><small>원래 야추 규칙</small>
+        </button>
+        <button class="rule-opt solo-opt" data-solo-items="1">
+          <span class="rule-icons" data-item-icons="solo"></span>
+          <b>아이템전</b><small>아이템 3개로 기록을 노려요</small>
+        </button>
+      </div>
+      <p class="solo-pick-note">두 판 모두 같은 랭킹에 올라가요. 아이템전 기록에는 아이템 표시가 붙어요.</p>
+      <button class="btn btn-ghost wide" data-close>취소</button>
+    </div>
+  </div>
+
+  <!-- 공격: 누구를 공격할지 -->
+  <div class="overlay" id="attack-pick" hidden>
+    <div class="sheet-card attack-pick-card" role="dialog" aria-modal="true" aria-labelledby="attack-pick-title">
+      <h2 id="attack-pick-title">누구를 공격할까요?</h2>
+      <p class="attack-pick-note">공격할 사람을 고르고 공격을 누르면, 그 사람의 12칸 중 하나가 무작위로 지워져요.</p>
+      <div class="attack-targets" id="attack-targets"></div>
+      <div class="result-actions">
+        <button class="btn btn-ghost" data-close>취소</button>
+        <button class="btn btn-danger" id="attack-go" disabled>공격!</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 공격: 모두에게 크게 보여 주는 무작위 칸 고르기 -->
+  <div class="overlay attack-show" id="attack-show" hidden>
+    <div class="attack-card" role="dialog" aria-modal="true" aria-labelledby="atk-title">
+      <p class="atk-title" id="atk-title"></p>
+      <div class="atk-target" id="atk-target"></div>
+      <div class="atk-list" id="atk-list"></div>
+      <p class="atk-result" id="atk-result" aria-live="assertive"></p>
+    </div>
+  </div>
+
+  <div class="overlay" id="confirm" hidden>
+    <div class="sheet-card confirm-card" role="dialog" aria-modal="true" aria-labelledby="confirm-text">
+      <p id="confirm-text"></p>
+      <div class="result-actions">
+        <button class="btn btn-ghost" data-close>계속하기</button>
+        <button class="btn btn-danger" id="confirm-ok">나가기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 설정 -->
+  <div class="overlay" id="settings" hidden>
+    <div class="sheet-card settings-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <h2 id="settings-title">설정</h2>
+      <label class="set-row"><span><b>효과음</b><small>굴리기, 칸 적기, 야추 같은 소리</small></span><input type="checkbox" role="switch" id="set-sound"></label>
+      <label class="set-row set-vol" id="set-vol-row"><span><b>소리 크기</b></span><input type="range" id="set-vol" min="0" max="1" step="0.05"></label>
+      <label class="set-row"><span><b>버튼 누를 때 소리</b><small>작게 톡 하는 소리</small></span><input type="checkbox" role="switch" id="set-tap"></label>
+      <label class="set-row"><span><b>진동</b><small>야추, 공격받을 때, 뿅망치 등</small></span><input type="checkbox" role="switch" id="set-haptic"></label>
+      <label class="set-row"><span><b>겨울 테마</b><small>눈 내리는 화면. 12월~2월에는 저절로 켜져요</small></span><input type="checkbox" role="switch" id="set-winter"></label>
+      <p class="set-note">아이폰은 무음 모드일 때 효과음이 나지 않아요.</p>
+      <button class="btn btn-primary wide" data-close>닫기</button>
+    </div>
+  </div>
+
+  <!-- 관전자 목록 (게임 중 위쪽 '관전 N'을 누르면) -->
+  <div class="overlay" id="watchers" hidden>
+    <div class="sheet-card watchers-card" role="dialog" aria-modal="true" aria-labelledby="watchers-title">
+      <h2 id="watchers-title">관전 중</h2>
+      <ul class="watcher-list" id="watcher-list"></ul>
+      <button class="btn btn-ghost wide" data-close>닫기</button>
+    </div>
+  </div>
+
+
+  <p class="conn-banner" id="conn-banner" hidden></p>
+  <p class="flash" id="flash" role="status" aria-live="polite" hidden></p>
+<script src="pogl-ready.js"></script>
+</body>
+</html>
