@@ -48,6 +48,8 @@ interface Attachment {
   name?: string;
   userId?: string;
   avatar?: unknown;
+  /** 포글 2배 패스를 가진 관전자 */
+  pass?: boolean;
   /** 사용 기록용 기기 정보 (기기 ID·플랫폼·버전·국가) */
   client?: ClientInfo;
 }
@@ -166,6 +168,7 @@ export class YachtRoom extends DurableObject<Env> {
         name: w.att?.name || '관전자',
         avatar: w.att?.avatar ?? null,
         me: w.s === ws,
+        ...(w.att?.pass ? { pass: true } : {}),
       }));
       try {
         ws.send(JSON.stringify({ ...viewFor(state, att.playerId, now, watchers), watcherList }));
@@ -463,7 +466,7 @@ export class YachtRoom extends DurableObject<Env> {
         case 'auth': {
           // 로그인한 사람은 들어온 뒤 로그인 토큰을 보내 계정을 연결한다. (토큰 확인은 줄 밖에서 끝냄)
           if (!user) return;
-          attachAccount(state, playerId, user.id, parseAvatar(user.avatar), now);
+          attachAccount(state, playerId, user.id, parseAvatar(user.avatar), now, !!user.pogl_pass);
           break;
         }
         case 'team':
@@ -575,7 +578,7 @@ export class YachtRoom extends DurableObject<Env> {
       if (typeof data.token !== 'string' || !/^[A-Za-z0-9_-]{20,100}$/.test(data.token)) return;
       const user = await userFromToken(this.env, data.token);
       if (!user) return;
-      ws.serializeAttachment({ ...att, playerId: null, userId: user.id, avatar: parseAvatar(user.avatar) } satisfies Attachment);
+      ws.serializeAttachment({ ...att, playerId: null, userId: user.id, avatar: parseAvatar(user.avatar), pass: !!user.pogl_pass } satisfies Attachment);
       // 관전자 목록에 아바타가 보이게 다시 알린다.
       const state = await this.load();
       if (state) this.broadcast(state);

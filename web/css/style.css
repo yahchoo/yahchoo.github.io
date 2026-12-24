@@ -1320,12 +1320,40 @@ html { touch-action: manipulation; }
 canvas.snowfall { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 15; pointer-events: none; }
 
 /* ---------- 포글(pogl.com) 빌드에서만 (html.pogl, js/pogl.js) ---------- */
+/* 2배 패스를 가진 사람: 이름 바로 뒤의 별. 이름은 줄어들어도 별은 남는다. */
+.pogl .pass-star { display: inline-block; flex: none; width: 15px; height: 15px; line-height: 0; vertical-align: -2px; }
+.pogl .pass-star svg { display: block; width: 100%; height: 100%; }
+.pogl .has-pass { display: flex; align-items: center; gap: 3px; min-width: 0; max-width: 100%; }
+.pogl .has-pass .pass-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pogl .has-pass small { flex: none; }
+.pogl .account-btn .pass-star { width: 16px; height: 16px; }
+.pogl .home-card-info strong .pass-star { width: 22px; height: 22px; }
+.pogl .closet-name strong.has-pass { justify-content: center; gap: 5px; }
+.pogl .closet-name strong .pass-star { width: 24px; height: 24px; }
+/* 4명일 때 긴 이름이 칸을 넘어 옆 사람의 별을 덮지 않게 */
+.pogl .ph { grid-template-columns: minmax(0, 1fr); }
+.pogl .ph .nm { max-width: min(9ch, 100%); justify-self: center; }
+.pogl .ph .nm.has-pass { max-width: 100%; justify-content: center; gap: 1px; }
+.pogl .ph .pass-text { max-width: 9ch; }
+.pogl .ph .pass-star { width: 13px; height: 13px; }
+.pogl .rank-list .pass-star { width: 17px; height: 17px; }
+/* 상단 차례: 자리가 모자라면 '차례'가 다음 줄(안 보임)로 넘어가고 이름과 별이 남는다 */
+.pogl .turn .turn-name.has-pass { flex-wrap: wrap; align-content: flex-start; height: 24px; line-height: 24px; }
+.pogl .turn .turn-name .pass-text { max-width: calc(100% - 19px); }
+.pogl .turn .turn-name .pass-star { line-height: 0; }
+.pogl .turn .turn-word { flex: none; margin-left: 2px; }
+.pogl .standings .nm small.pass-names { display: flex; align-items: center; gap: 4px; flex: 1 1 0; min-width: 0; overflow: hidden; }
+.pogl .standings .pass-names .pass-one { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pogl .standings .pass-names .pass-left { flex: none; }
+.pogl .pass-using { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 6px 0; font-size: 14px; font-weight: 700; }
 /* 광고 자리, 바깥으로 나가는 링크, 로그아웃은 없다 */
 .pogl .ad-slot, .pogl .home-foot, .pogl .login-note, .pogl #logout { display: none !important; }
 
 /* 2배 패스 */
 .pogl .reward .double-offer { min-width: 0; }
 .pogl .reward .double-done { max-width: 100%; box-sizing: border-box; white-space: normal; word-break: keep-all; font-size: 15px; line-height: 1.35; }
+/* 포코 아이콘은 주황색이라 노란 버튼 위에서 안 보인다: 가격을 흰 알약에 담는다 */
+.pogl .btn-pass .poco { padding: 2px 9px 2px 6px; border-radius: 999px; background: #fff; }
 .pogl .btn-pass { display: grid; justify-items: center; gap: 2px; }
 .pass-head { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
 .poco { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
@@ -1468,10 +1496,16 @@ canvas.snowfall { position: fixed; inset: 0; width: 100%; height: 100%; z-index:
 @media (max-width: 420px) {
   .pogl .seats.teams .seat { gap: 6px; padding-left: 8px; padding-right: 8px; }
   .pogl .seats.teams .seat .pen { display: none; }
+  /* 랭킹: 별과 '나' 표시가 붙어도 이름이 읽히게 */
+  .pogl .rank-list li { grid-template-columns: 34px minmax(0, 1fr) auto auto; gap: 6px; padding-left: 10px; padding-right: 10px; }
+  .pogl .rank-list .who { gap: 5px; }
+  .pogl .rank-list .who .nick { font-size: 15px; }
+  .pogl .rank-list .who .tag { padding-left: 6px; padding-right: 6px; }
+  .pogl .rank-list .sc { font-size: 23px; }
   .pogl .sheet thead th { padding-left: 1px; padding-right: 1px; }
   .pogl .sheet th.cat { padding-left: 6px; padding-right: 2px; font-size: 13px; }
   .pogl .sheet .cell { padding-left: 1px; padding-right: 1px; }
-  .pogl .ph .nm { max-width: 5.5em; }
+  .pogl .ph .nm { max-width: min(5.5em, 100%); }
   .pogl .ph .it-mini { gap: 0; }
   .pogl .ph .it-dot { width: 12px; height: 12px; }
 }

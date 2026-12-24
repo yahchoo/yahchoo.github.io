@@ -3,7 +3,7 @@
 //
 // window.pogl은 포글이 페이지에 넣어 준다. 없거나 실패해도 게임은 그대로 할 수 있어야 한다.
 import { POGL } from './flag.js';
-import { authToken, clearSession, currentUser, doublePoints, poglLogin, refreshMe, setReauth } from './account.js';
+import { authToken, clearSession, currentUser, doublePoints, poglLogin, refreshMe, savePass, setReauth } from './account.js';
 import { DOUBLE_DAILY_LIMIT, POGL_FREE_DOUBLE } from './points.js';
 import { track } from './track.js';
 
@@ -102,7 +102,10 @@ export function resumeAccount() {
     const key = await storedKey();
     // 같은 기기의 다른 사람(또는 지운 계정)의 로그인이 남아 있으면 버린다
     if (authToken() && readLocal(OWNER) !== key?.slice(0, 16)) clearSession();
-    if (key) await login(key);
+    if (key) {
+      await login(key);
+      loadShop(); // 이미 패스를 산 사람은 게임을 끝내기 전에 별이 나오게 (기다리지 않는다)
+    }
   })().catch((err) => console.warn('pogl 로그인 실패', err));
   return resumed;
 }
@@ -113,6 +116,7 @@ export function ensureAccount() {
     await resumeAccount();
     if (currentUser()) return true;
     await login((await storedKey()) ?? (await createKey()));
+    loadShop(); // 방금 이어진 계정에도 보유 여부를 맞춘다
     return true;
   })()
     .catch((err) => {
@@ -147,34 +151,55 @@ export async function forgetAccount() {
 /* ---------------------------------------------------------------- 2배 패스 */
 
 const pass = { product: null, owned: false };
+/** 구매에 성공한 횟수. 조회 중에 산 경우 예전 조회 결과를 버린다. */
+let bought = 0;
+
+/** 서버의 값(이름 옆 별)이 다르면 맞춘다. 실패해도 게임에는 영향이 없다. */
+function syncPass(owned) {
+  const me = currentUser();
+  if (!me || !!me.pass === owned) return;
+  savePass(owned).catch((err) => console.warn('패스 표시를 맞추지 못함', err));
+}
 
 /** 패스를 팔고 있는지, 가지고 있는지. 셸 밖이거나 실패하면 구매 UI를 숨긴다. */
 export async function loadShop() {
   const pogl = window.pogl;
   if (!pogl?.inShell) return;
+  const before = bought;
   try {
-    const { products = [], inventory = [] } = await pogl.shop.list();
+    const { products = [], inventory } = await pogl.shop.list();
     pass.product = products.find((p) => p.sku === PASS_SKU && Number.isFinite(p.priceCoins)) ?? null;
-    pass.owned = inventory.some((i) => i.sku === PASS_SKU && i.qty > 0);
+    // 보유 목록이 없으면 '없음'이 아니라 모르는 것: 아무것도 바꾸지 않는다
+    if (!Array.isArray(inventory) || before !== bought) return;
+    pass.owned = inventory.some((i) => i.sku === PASS_SKU && i.qty !== 0);
+    syncPass(pass.owned);
   } catch (err) {
     pass.product = null;
     console.warn('pogl shop 실패', err);
   }
 }
 
-/** 결제 확인 창은 포글이 띄운다. → 'ok' | 'cancel' | 'fail' */
+/**
+ * 결제 확인 창은 포글이 띄운다. 샀으면 true.
+ * 취소와 결제 실패를 확실히 가를 수 없어서(취소도 오류로 온다) 구별하지 않고, 받은 오류 이름만 기록한다.
+ */
 async function buyPass() {
-  let result;
+  let ok = false;
+  let error;
   try {
     const r = await window.pogl.shop.buy(PASS_SKU);
-    result = r?.ok ? 'ok' : !r?.error || /cancel/i.test(String(r.error)) ? 'cancel' : 'fail';
+    ok = !!r?.ok;
+    if (!ok && r?.error) error = String(r.error).slice(0, 60);
   } catch (err) {
-    console.warn('pogl 구매 실패', err);
-    result = 'fail';
+    error = String(err?.message ?? err).slice(0, 60);
   }
-  if (result === 'ok') pass.owned = true;
-  track('pass_buy', { ok: result === 'ok' });
-  return result;
+  if (ok) {
+    pass.owned = true;
+    bought += 1;
+    syncPass(true);
+  }
+  track('pass_buy', { ok, error });
+  return ok;
 }
 
 function priceTag() {
@@ -195,10 +220,10 @@ function buyButton(cls, { where, toast, after }) {
   b.append(head, el('small', '', '한 번 사면 계속 · 하루 5번까지 자동 2배'));
   b.addEventListener('click', async () => {
     b.disabled = true;
-    const result = await buyPass();
+    const ok = await buyPass();
     b.disabled = false;
-    if (result === 'fail') toast('구매하지 못했어요. 잠시 후 다시 시도해 주세요');
-    if (result === 'ok') after();
+    if (ok) after();
+    else toast('구매하지 않았어요');
   });
   track('pass_offer', { where });
   return b;
@@ -291,15 +316,55 @@ export function renderPoglDouble(box, kind, ref, base, hooks) {
 
 let closetOffer = null;
 
-/** 내 아바타 화면: 패스가 없으면 작은 안내 한 줄 */
+let closetUsing = null;
+
+/** 내 아바타 화면: 패스가 없으면 작은 안내 한 줄, 있으면 사용 중 표시 */
 export function renderPassLine(toast, after) {
   const help = document.querySelector('.closet-help');
-  if (!pass.product || pass.owned) {
+  // 상점 조회가 실패했으면 서버에 남은 값을 따른다
+  if (pass.owned || (!pass.product && currentUser()?.pass)) {
+    closetOffer?.remove();
+    if (!closetUsing) {
+      closetUsing = el('p', 'pass-using');
+      closetUsing.append(passStar(), el('span', '', '2배 패스 사용 중'));
+    }
+    if (!closetUsing.isConnected) help.after(closetUsing);
+    return;
+  }
+  closetUsing?.remove();
+  if (!pass.product) {
     closetOffer?.remove();
     return;
   }
   closetOffer ??= buyButton('pass-line', { where: 'closet', toast, after });
   if (!closetOffer.isConnected) help.after(closetOffer);
+}
+
+/* ---------------------------------------------------------------- 패스 별 */
+
+const STAR_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2.2l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z" fill="#ffc41f" stroke="#5a3b00" stroke-width="1.9" stroke-linejoin="round"/></svg>';
+
+/** 2배 패스를 가진 사람 표시: 금색 별 (SVG로 그린다) */
+export function passStar() {
+  const star = el('span', 'pass-star');
+  star.setAttribute('role', 'img');
+  star.setAttribute('aria-label', '2배 패스');
+  star.title = '2배 패스';
+  star.innerHTML = STAR_SVG;
+  return star;
+}
+
+/**
+ * 이름만 든 요소에 별을 붙인다. 이름은 줄임표가 되어도 별은 남는다.
+ * 포글이 아니거나 패스가 없으면 요소를 그대로 돌려준다 (웹·앱의 화면은 바뀌지 않는다).
+ */
+export function markPass(node, has) {
+  if (!POGL || !has) return node;
+  const name = el('span', 'pass-text', node.textContent);
+  node.replaceChildren(name, passStar());
+  node.classList.add('has-pass');
+  return node;
 }
 
 /* ---------------------------------------------------------------- 방 코드 복사 */

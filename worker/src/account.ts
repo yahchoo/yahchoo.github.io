@@ -27,6 +27,8 @@ export interface UserRow {
   nickname_set: number;
   points: number;
   avatar: string;
+  /** 포글 2배 패스를 가졌다고 게임이 알려 온 값 (별 표시 전용) */
+  pogl_pass: number;
   created_at: number;
   updated_at: number;
 }
@@ -66,6 +68,8 @@ export async function meView(env: Env, user: UserRow) {
     owned: await ownedItems(env, user.id),
     double: await doubleStatus(env, user.id),
     attend: await attendStatus(env, user.id),
+    // 포글 계정에만 넣는다 (다른 계정의 응답 모양은 그대로)
+    ...(user.google_sub.startsWith('pogl:') ? { pass: !!user.pogl_pass } : {}),
   };
 }
 
@@ -421,6 +425,22 @@ async function doublePoints(request: Request, env: Env): Promise<Response> {
   return json({ points: base.amount, balance: me?.points ?? 0, double: await doubleStatus(env, user.id, now) });
 }
 
+/**
+ * 포글 2배 패스 보유 여부 저장. body: { owned: boolean } — 포글 계정만.
+ * 결제를 서버가 확인할 방법이 없어 게임이 알려 주는 값을 그대로 믿는다.
+ * 그래서 이 값은 이름 옆 별 표시에만 쓰고, 포인트 규칙(2배 횟수 등)에는 쓰지 않는다.
+ */
+async function setPass(request: Request, env: Env): Promise<Response> {
+  const user = await requireUser(request, env);
+  if (!user.google_sub.startsWith('pogl:')) throw new HttpError(403, '포글 계정만 쓸 수 있어요');
+  const body = await readJson(request);
+  if (typeof body.owned !== 'boolean') throw new HttpError(400, '잘못된 요청이에요');
+  await env.DB.prepare('UPDATE users SET pogl_pass = ?1, updated_at = ?3 WHERE id = ?2 AND pogl_pass != ?1')
+    .bind(body.owned ? 1 : 0, user.id, Date.now())
+    .run();
+  return json({ pass: body.owned });
+}
+
 /** 로컬 개발 전용 로그인. .dev.vars에 DEV_LOGIN=1이 있고, localhost로 접속할 때만 동작한다. */
 async function loginDev(request: Request, env: Env): Promise<Response> {
   const host = new URL(request.url).hostname;
@@ -540,6 +560,8 @@ export function accountRoute(key: string, request: Request, env: Env): Promise<R
       return loginApple(request, env);
     case 'POST /api/auth/apple/notify':
       return appleNotify(request, env);
+    case 'POST /api/me/pass':
+      return setPass(request, env);
     case 'POST /api/me/delete':
       return deleteAccount(request, env);
     case 'POST /api/attend':

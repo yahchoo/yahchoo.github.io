@@ -7,6 +7,7 @@ import { getPlatformProxy } from 'wrangler';
 vi.mock('cloudflare:workers', () => ({ DurableObject: class {} }));
 
 import { hashToken } from '../src/auth';
+import { attachAccount, createRoom, join, viewFor } from '../src/match';
 import worker, { type Env } from '../src/index';
 
 const migrations = import.meta.glob<string>('../migrations/*.sql', { query: '?raw', import: 'default', eager: true });
@@ -178,4 +179,95 @@ describe('랭킹 출처', () => {
     const list = await call('/api/rankings?period=all');
     expect(JSON.stringify([list.data, submitted.data, linked])).not.toContain('source');
   }, 30_000);
+});
+
+describe('2배 패스 별 표시', () => {
+  const WEB = 'https://yahchoo.ohsangplay.com';
+  const setPass = (token: string, owned: unknown) => call('/api/me/pass', { token, body: { owned } });
+  const flagOf = async (token: string) =>
+    (
+      await env.DB.prepare('SELECT u.pogl_pass, u.updated_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?')
+        .bind(await hashToken(token))
+        .first<{ pogl_pass: number; updated_at: number }>()
+    )!;
+
+  async function devToken(sub: string) {
+    env.DEV_LOGIN = '1';
+    const res = await worker.fetch(
+      new Request('http://localhost/api/auth/dev', { method: 'POST', body: JSON.stringify({ sub }) }) as never,
+      env,
+      { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext,
+    );
+    return (await res.json()) as { token: string; me: Record<string, unknown> };
+  }
+
+  it('포글 계정은 켜고 끌 수 있고, 값이 같으면 다시 쓰지 않는다', async () => {
+    const token = await login('1'.repeat(64));
+    expect((await call('/api/me', { token })).data.me.pass).toBe(false);
+    expect((await setPass(token, true)).data).toEqual({ pass: true });
+    expect((await call('/api/me', { token })).data.me.pass).toBe(true);
+    const before = await flagOf(token);
+    await new Promise((r) => setTimeout(r, 5));
+    await setPass(token, true);
+    expect(await flagOf(token)).toEqual(before);
+    await setPass(token, false);
+    expect((await flagOf(token)).pogl_pass).toBe(0);
+    for (const owned of [undefined, 1, 'true']) expect((await setPass(token, owned)).status, String(owned)).toBe(400);
+    // 별 표시 값은 2배 횟수 규칙에 영향이 없다
+    await setPass(token, true);
+    for (let i = 0; i < 2; i++) await finishedGame(token, `p${i}`);
+    expect((await double(token, 'p0')).status).toBe(200);
+    expect((await double(token, 'p1')).status).toBe(429);
+  });
+
+  it('로그인하지 않았거나 구글·dev 계정이면 거절, 내 정보에도 pass가 없다', async () => {
+    expect((await call('/api/me/pass', { body: { owned: true } })).status).toBe(401);
+    const dev = await devToken('passer');
+    expect(dev.me).not.toHaveProperty('pass');
+    expect((await setPass(dev.token, true)).status).toBe(403);
+    // 구글 계정(sub이 숫자)
+    const now = Date.now();
+    await env.DB.prepare("INSERT INTO users (id, google_sub, nickname, avatar, created_at, updated_at) VALUES ('g1', '1234567890', '구글', '{}', ?, ?)")
+      .bind(now, now)
+      .run();
+    const token = 'g'.repeat(43);
+    await env.DB.prepare("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, 'g1', ?, ?)")
+      .bind(await hashToken(token), now, now + 60_000)
+      .run();
+    expect((await setPass(token, true)).status).toBe(403);
+    expect((await call('/api/me', { token })).data.me).not.toHaveProperty('pass');
+    expect((await flagOf(token)).pogl_pass).toBe(0);
+  });
+
+  it('랭킹의 pass는 포글과 내 컴퓨터에서 온 요청에만 보낸다', async () => {
+    const token = await login('2'.repeat(64));
+    await setPass(token, true);
+    const me = await env.DB.prepare('SELECT user_id FROM sessions WHERE token_hash = ?').bind(await hashToken(token)).first<{ user_id: string }>();
+    await env.DB.prepare("INSERT INTO rankings (game_id, initials, score, played_at, created_at, user_id) VALUES ('pass-game', '', 999, ?1, ?1, ?2)")
+      .bind(Date.now(), me!.user_id)
+      .run();
+    const top = async (origin: string | null) => (await call('/api/rankings?period=all', { origin })).data.entries[0];
+    for (const origin of [POGL, 'http://localhost:5173', 'http://127.0.0.1:41234']) {
+      expect((await top(origin)).pass, origin).toBe(true);
+    }
+    for (const origin of [WEB, 'https://yahchoo.github.io', 'capacitor://localhost', 'https://localhost', null]) {
+      expect(await top(origin), String(origin)).not.toHaveProperty('pass');
+    }
+    await setPass(token, false);
+    expect(await top(POGL)).not.toHaveProperty('pass');
+  });
+
+  it('방 화면에는 패스가 있는 사람에게만 pass가 붙는다', () => {
+    const s = createRoom('K7Q2', '1v1', 1);
+    join(s, { name: 'A', newId: 'a' }, 1);
+    join(s, { name: 'B', newId: 'b' }, 1);
+    attachAccount(s, 'a', 'u1', null, 2, true);
+    attachAccount(s, 'b', 'u2', null, 2);
+    const [a, b] = viewFor(s, null, 2).players;
+    expect(a.pass).toBe(true);
+    expect(b).not.toHaveProperty('pass');
+    // 다시 인증할 때 없어졌으면 뺀다
+    attachAccount(s, 'a', 'u1', null, 3, false);
+    expect(viewFor(s, 'b', 3).players[0]).not.toHaveProperty('pass');
+  });
 });

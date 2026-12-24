@@ -23,7 +23,7 @@ import { parseAvatar } from '../../web/js/avatar.js';
 import { ITEM_BUY_COST, scorePoints } from '../../web/js/points.js';
 import { withoutPrefix } from './routing';
 import { appStats } from './stats';
-import { isAllowedOrigin, rankingSource } from './origins';
+import { POGL_AUTH_ORIGINS, isAllowedOrigin, rankingSource } from './origins';
 import { EVENT_RETENTION_MS, aggregateStatements, clientOf, countryOf, kstDay, receiveLog, takeEvents, track, writeEvents } from './events';
 
 export { YachtRoom };
@@ -421,6 +421,8 @@ interface RankingRow {
   items?: number;
   nickname: string | null;
   avatar: string | null;
+  /** 포글 2배 패스 (이름 옆 별) */
+  pogl_pass?: number | null;
 }
 
 async function submitRanking(request: Request, env: Env): Promise<Response> {
@@ -481,7 +483,7 @@ async function listRankings(request: Request, url: URL, env: Env): Promise<Respo
        ) AS rn
        FROM rankings WHERE played_at >= ?1
      )
-     SELECT r.id, r.initials, r.score, r.played_at, r.user_id, r.items, u.nickname, u.avatar
+     SELECT r.id, r.initials, r.score, r.played_at, r.user_id, r.items, u.nickname, u.avatar, u.pogl_pass
        FROM r LEFT JOIN users u ON u.id = r.user_id
       WHERE r.rn = 1
       ORDER BY r.score DESC, r.played_at ASC, r.id ASC
@@ -489,6 +491,9 @@ async function listRankings(request: Request, url: URL, env: Env): Promise<Respo
   )
     .bind(since, limit)
     .all<RankingRow>();
+  // 2배 패스 별은 포글(과 내 컴퓨터)에서 온 요청에만 알려 준다. 응답은 Origin마다 다르고 Vary: Origin이 붙는다.
+  const origin = request.headers.get('Origin');
+  const showPass = !!origin && isAllowedOrigin(origin, POGL_AUTH_ORIGINS);
   // 점수가 같으면 같은 순위
   let prev: RankingRow | undefined;
   let rank = 0;
@@ -502,6 +507,7 @@ async function listRankings(request: Request, url: URL, env: Env): Promise<Respo
       nickname: row.user_id ? row.nickname : null,
       avatar: row.user_id ? parseAvatar(row.avatar) : null,
       mine: !!me && row.user_id === me.id,
+      ...(showPass && row.user_id && row.pogl_pass ? { pass: true } : {}),
       score: row.score,
       /** 아이템전 판 (랭킹은 같이 보여 주고 옆에 아이콘) */
       items: !!row.items,
